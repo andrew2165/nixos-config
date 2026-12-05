@@ -11,7 +11,7 @@
   age.identityPaths = [ "/home/andrew/.ssh/id_ed25519" ];
 
   nix.settings = {
-    experimental-features = "nix-command flakes";
+    experimental-features = [ "nix-command" "flakes" ];
     allowed-users = [ "@wheel" ];
   };
 
