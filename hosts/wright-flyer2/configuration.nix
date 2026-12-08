@@ -47,6 +47,7 @@
 
     # Enable automatic garbage collection
     nix.gc.automatic = true;
+    # TODO: Decide how automatic garbage collection should prune old system generations.
 
     users.users = {
         root.hashedPassword = "!"; # Disable root login
