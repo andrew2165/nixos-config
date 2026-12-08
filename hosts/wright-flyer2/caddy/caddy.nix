@@ -14,11 +14,11 @@
         configFile = config.age.secrets.wright-flyer-caddyfile.path;
         package = caddyPkgs.caddy.withPlugins {
             plugins = [ 
-                "github.com/greenpau/caddy-security@v1.6.2"
+                "github.com/greenpau/caddy-security@v1.8.1"
                 "github.com/hslatman/caddy-crowdsec-bouncer/http@v0.15.0"
             ];
             # Update this hash when the Caddy or plugin sources change.
-            hash = "sha256-g2XzFvc4vn8Ou6HWNOI2AufMaHx1DwJb3pKvX8sNIJI=";
+            hash = "sha256-m3Z3b6AqUd2pamR74OklMDGhgbJRBQ9sExNtG+9BH0g=";
             doInstallCheck = false;
         };
         logDir = "/var/log/caddy";
