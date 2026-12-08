@@ -2,6 +2,7 @@
 
 {
   imports = [
+    ../../common/nix-trusted-keys.nix
     ./hardware-configuration.nix
     ./hermes/hermes.nix
   ];

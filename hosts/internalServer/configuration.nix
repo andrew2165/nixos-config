@@ -14,6 +14,7 @@
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   imports = [
+    ../../common/nix-trusted-keys.nix
     # Include hardware scan
     ./hardware-configuration.nix
     ./pocket-id/pocket-id.nix

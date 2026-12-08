@@ -14,6 +14,9 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # NixOS WSL
+    nixos-wsl.url = "github:nix-community/NixOS-WSL/main";
+
     # Agenix for secrets Management. Can be run ad hoc with:
     # nix run github:ryantm/agenix -- --help
     # nix run github:ryantm/agenix -- -e wifi-pswd.age
@@ -41,6 +44,7 @@
       nixos-generators,
       nixos-hardware,
       agenix,
+      nixos-wsl,
       ...
     }@input:{
       # Defining my Nixos Configurations
@@ -112,6 +116,15 @@
             {
               environment.systemPackages = [ agenix.packages."x86_64-linux".default ];
             }
+          ];
+        };
+
+        # WSL used as a build node
+        nixos-wsl = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [
+            nixos-wsl.nixosModules.default
+            ./hosts/nixos-wsl/configuration.nix
           ];
         };
 
