@@ -49,6 +49,18 @@
     }@input:{
       # Defining my Nixos Configurations
       nixosConfigurations = {
+        nixosDesktop = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [
+            ./hosts/nixosDesktop/configuration.nix
+            agenix.nixosModules.default
+            {
+              environment.systemPackages = [ agenix.packages."x86_64-linux".default ];
+              age.identityPaths = [ "/home/andrew/.ssh/id_ed25519" ];
+            }
+          ];
+        };
+
         nixosVM = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
           modules = [
