@@ -89,7 +89,7 @@ in
   };
 
   # Enable CUPS to print documents.
-  services.printing.enable = true;
+  services.printing.enable = false;
 
   # Enable sound with pipewire.
   services.pulseaudio.enable = false;
@@ -103,11 +103,21 @@ in
     # jack.enable = true;
   };
 
+  nixpkgs.config.allowUnfree = true;
+
   users.users.andrew = {
     isNormalUser = true;
     description = "Andrew";
     extraGroups = [ "networkmanager" "wheel" ];
-    packages = with pkgs; [ kdePackages.kate thunderbird ];
+    openssh.authorizedKeys.keys = [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICZCeaMfoy/5Tef0FnIkLrqhE6BIvjL+XfIDXczkTiDR andrew"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHFTSJ+CahcqGec/tsOcZDxsAyFQ1h8TxCgVxq1bSePr jonathanstewart"
+    ];
+    packages = with pkgs; [ 
+      kdePackages.kate 
+      thunderbird 
+      chatgpt
+    ];
   };
 
   programs.firefox.enable = true;
@@ -125,6 +135,7 @@ in
     nixfmt
     tmux
     efibootmgr
+    gnome-mines
   ];
 
   services.tailscale.enable = true;
