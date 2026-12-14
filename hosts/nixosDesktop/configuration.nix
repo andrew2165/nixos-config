@@ -121,7 +121,6 @@ in
   };
 
   programs.firefox.enable = true;
-  nixpkgs.config.allowUnfree = true;
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   nix.gc.automatic = true;
 
@@ -136,6 +135,7 @@ in
     tmux
     efibootmgr
     gnome-mines
+    (callPackage ./strata/strata.nix { })
   ];
 
   services.tailscale.enable = true;
