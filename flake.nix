@@ -51,6 +51,7 @@
       nixosConfigurations = {
         nixosDesktop = nixpkgs.lib.nixosSystem {
           system = "x86_64-linux";
+          specialArgs = { inherit nixpkgs-unstable; };
           modules = [
             ./hosts/nixosDesktop/configuration.nix
             agenix.nixosModules.default

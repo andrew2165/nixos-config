@@ -7,6 +7,8 @@ in
 {
   imports = [
     ./hardware-configuration.nix
+    ./steam/steam.nix
+    ./zotero/zotero.nix
     (if signedGrub then ./secure-boot.nix else {
       boot.loader = {
         systemd-boot.enable = false;
@@ -142,6 +144,17 @@ in
   ];
 
   services.tailscale.enable = true;
+  services.openssh = {
+    enable = true;
+    openFirewall = false;
+    settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitRootLogin = "no";
+    };
+  };
+  networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 22 ];
+
   services.flatpak.enable = true;
   systemd.services.flatpak-repo = {
     wantedBy = [ "multi-user.target" ];
