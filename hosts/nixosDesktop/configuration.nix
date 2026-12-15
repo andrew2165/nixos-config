@@ -32,6 +32,7 @@ in
   ];
 
   hardware.enableRedistributableFirmware = true;
+  hardware.bluetooth.enable = true;
   networking.hostName = "nixosDesktop";
   console.keyMap = "us";
   networking.networkmanager.enable = true;
@@ -103,8 +104,6 @@ in
     # jack.enable = true;
   };
 
-  nixpkgs.config.allowUnfree = true;
-
   users.users.andrew = {
     isNormalUser = true;
     description = "Andrew";
@@ -117,10 +116,14 @@ in
       kdePackages.kate 
       thunderbird 
       chatgpt
+      google-chrome
     ];
   };
 
   programs.firefox.enable = true;
+
+  nixpkgs.config.allowUnfree = true;
+
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   nix.gc.automatic = true;
 
