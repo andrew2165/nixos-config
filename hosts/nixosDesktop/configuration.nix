@@ -8,6 +8,7 @@ in
   imports = [
     ./hardware-configuration.nix
     ./steam/steam.nix
+    ./steam/sunshine.nix
     ./zotero/zotero.nix
     (if signedGrub then ./secure-boot.nix else {
       boot.loader = {
@@ -72,8 +73,25 @@ in
   services.xserver.enable = true;
 
   # Enable the KDE Plasma Desktop Environment.
-  services.displayManager.sddm.enable = true;
+  services.displayManager = {
+    sddm.enable = true;
+    defaultSession = "plasma";
+
+    # Sunshine needs a graphical session after a cold boot without a local login.
+    autoLogin = {
+      enable = true;
+      user = "andrew";
+    };
+  };
   services.desktopManager.plasma6.enable = true;
+
+  # Lock the local desktop after Sunshine's automatic login and on resume
+  # so an unattended wake does not leave the session open for local use.
+  environment.etc."xdg/kscreenlockerrc".text = ''
+    [Daemon]
+    LockOnStart=true
+    LockOnResume=true
+  '';
 
   # Configure keymap in X11
   services.xserver.xkb = {
