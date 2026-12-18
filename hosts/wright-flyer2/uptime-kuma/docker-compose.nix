@@ -21,7 +21,7 @@
 
   # Containers
   virtualisation.oci-containers.containers."uptime-kuma-uptime-kuma" = {
-    image = "louislam/uptime-kuma:2.5.13";
+    image = "docker.io/louislam/uptime-kuma:2.5.13";
     volumes = [
       "uptime_uptime-kuma-data:/app/data:rw"
     ];
