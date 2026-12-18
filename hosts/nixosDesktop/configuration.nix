@@ -37,7 +37,17 @@ in
   hardware.bluetooth.enable = true;
   networking.hostName = "nixosDesktop";
   console.keyMap = "us";
-  networking.networkmanager.enable = true;
+
+
+  networking.networkmanager = {
+    enable = true;
+    settings = {
+      # Enable wake on LAN with network manager
+      connections = {
+        "ethernet.wake-on-lan" = 64;
+      };
+    };
+  };
 
   # Set your time zone.
   time.timeZone = "America/Los_Angeles";
@@ -141,6 +151,7 @@ in
     efibootmgr
     gnome-mines
     (callPackage ./strata/strata.nix { })
+    ethtool
   ];
 
   services.tailscale.enable = true;
