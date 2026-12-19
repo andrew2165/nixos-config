@@ -44,7 +44,7 @@ in
     enable = true;
     settings = {
       # Enable wake on LAN with network manager
-      connections = {
+      connection = {
         "ethernet.wake-on-lan" = 64;
       };
     };
