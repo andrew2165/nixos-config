@@ -170,6 +170,7 @@ in
     gnome-mines
     (callPackage ./strata/strata.nix { })
     ethtool
+    mangohud
   ];
 
   services.tailscale.enable = true;
