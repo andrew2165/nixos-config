@@ -7,7 +7,7 @@
     capSysAdmin = true; # Allow KMS screen capture on Wayland.
     openFirewall = false;
     # Use the connector name so display enumeration order can change across boots.
-    settings.output_name = "DP-1";
+    settings.output_name = "DP-3";
   };
 
   # Allow Moonlight over Tailscale. Keep the admin UI (TCP 47990) behind SSH.
