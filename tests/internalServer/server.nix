@@ -13,6 +13,8 @@ in
   disabledModules = [ ../../hosts/internalServer/hardware-configuration.nix ];
   boot.loader.grub.enable = lib.mkForce false;
   services.qemuGuest.enable = lib.mkForce false;
+  # Keep both boots on the local revision even if the test crosses 04:00.
+  system.autoUpgrade.enable = lib.mkForce false;
   users.users.root.hashedPasswordFile = lib.mkForce null;
   users.users.andrew.openssh.authorizedKeys.keys = lib.mkForce [ ];
   virtualisation = {

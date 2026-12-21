@@ -40,11 +40,13 @@
     rsync
   ];
 
-  # Require reviewed lock-file updates and explicit deployments.
+  # TODO: Review applicable CVEs for the kernel, system packages and container images.
+  # Deploy the default branch daily. Update and review flake.lock in Git.
   system.autoUpgrade = {
-    # Flake inputs are locked, so following mutable GitHub main does not
-    # discover security updates by itself. Update and deploy reviewed locks.
-    enable = false;
+    enable = true;
+    flake = "github:andrew2165/nixos-config#internalServer";
+    dates = "04:00";
+    allowReboot = false;
   };
 
   time.timeZone = "America/Los_Angeles";
