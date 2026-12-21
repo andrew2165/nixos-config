@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ pkgs, ... }:
 
 {
 
@@ -18,9 +18,8 @@
     # Include hardware scan
     ./hardware-configuration.nix
     ./containers.nix
-    ./egress.nix
+    ./networking
     ./pocket-id/pocket-id.nix
-    # ./caddy/caddy.nix
     ./paperless/paperless.nix
     ./mealie/mealie.nix
     ./planka/planka.nix
@@ -109,22 +108,7 @@
     };
   };
 
-  services.tailscale.enable = true;
-
   networking.hostName = "internalServer"; # Define your hostname.
-  networking.firewall = {
-    # The public Caddy host reaches Pocket ID and Mealie over Tailscale.
-    # internalServer itself does not accept public TCP connections.
-    allowedTCPPorts = [ ];
-    allowedUDPPorts = [ config.services.tailscale.port ];
-    interfaces.tailscale0.allowedTCPPorts = [
-      22
-      1337
-      1411
-      8092
-      9925
-    ];
-  };
 
   boot.kernel.sysctl = {
     "kernel.kptr_restrict" = 2;
@@ -136,10 +120,6 @@
     "fs.protected_regular" = 2;
     "fs.protected_hardlinks" = 1;
     "fs.protected_symlinks" = 1;
-    "net.ipv4.conf.all.accept_redirects" = 0;
-    "net.ipv4.conf.default.accept_redirects" = 0;
-    "net.ipv6.conf.all.accept_redirects" = 0;
-    "net.ipv6.conf.default.accept_redirects" = 0;
   };
 
   system.stateVersion = "24.11";

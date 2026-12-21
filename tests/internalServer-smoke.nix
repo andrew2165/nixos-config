@@ -15,6 +15,7 @@ in
   nodes.server = { lib, pkgs, ... }: {
     imports = [
       ../hosts/internalServer/containers.nix
+      ../hosts/internalServer/networking/tailscale-ready.nix
       (peer "100.122.79.75")
     ];
     virtualisation.memorySize = 3072;

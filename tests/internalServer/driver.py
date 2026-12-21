@@ -80,6 +80,11 @@ def check_server() -> None:
         "findmnt -t cifs -M /mnt/mealie -S //100.113.228.33/self-hosted-services",
     )
     server.fail("systemctl is-active caddy")
+    # pg_isready can report success even when it probes a nonexistent role.
+    postgres_log = server.succeed("docker logs postgres 2>&1")
+    assert 'role "root" does not exist' not in postgres_log, (
+        "Mealie's PostgreSQL health check used the container's root account"
+    )
     check_containers()
     client.succeed("python /etc/checks.py network")
 
