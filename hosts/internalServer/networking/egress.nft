@@ -1,0 +1,68 @@
+# One transaction, including on reload. Never flush Docker or Tailscale rules.
+destroy table inet internalserver_egress
+table inet internalserver_egress {
+    set private_v4 {
+        type ipv4_addr
+        flags interval
+        elements = {
+            10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16,
+            172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 255.255.255.255
+        }
+    }
+
+    set private_v6 {
+        type ipv6_addr
+        flags interval
+        elements = { fc00::/7, fe80::/10, ff00::/8 }
+    }
+
+    chain private_destinations {
+        # DHCP may supply a LAN resolver. Docker's embedded DNS can also
+        # forward lookups from a container's network namespace.
+        udp dport 53 return
+        tcp dport 53 return
+        ip daddr @private_v4 counter reject with icmpx type admin-prohibited
+        ip6 daddr @private_v6 counter reject with icmpx type admin-prohibited
+    }
+
+    chain host {
+        type filter hook output priority -10; policy accept;
+        ct state established,related return
+        oifname { "lo", "tailscale0", "docker0" } return
+        oifname "br-*" return
+
+        # Preserve DHCP renewals, time sync and IPv6 neighbor discovery.
+        udp sport 68 udp dport 67 return
+        udp sport 546 udp dport 547 return
+        udp dport 123 return
+        icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } return
+
+        # Direct Tailscale transport can use the LAN even when the inner
+        # connection (e.g. Tanker SMB) uses the peer's Tailscale address.
+        meta skuid 0 udp sport @tailscalePort@ return
+        jump private_destinations
+    }
+
+    chain from_container {
+        # Docker still enforces isolation between its own bridges.
+        oifname "docker0" return
+        oifname "br-*" return
+        # Allow Docker to use Tailscale's local DNS resolver.
+        ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 return
+        ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 return
+        # Only the host mounts SMB. Apps consume bind mounts, so they
+        # don't need to initiate connections to other tailnet machines.
+        oifname "tailscale0" counter reject with icmpx type admin-prohibited
+        jump private_destinations
+    }
+
+    chain forward {
+        # Run after destination NAT and before Docker's filter rules.
+        # Only Docker-originated traffic is in scope, leaving exit-node
+        # forwarding and replies to inbound application requests alone.
+        type filter hook forward priority -10; policy accept;
+        ct state established,related return
+        iifname "docker0" jump from_container
+        iifname "br-*" jump from_container
+    }
+}
