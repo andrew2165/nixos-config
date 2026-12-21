@@ -1,20 +1,26 @@
 # On nixosDesktop run: nix run -L .#internalServer-integration
-{ ... }:
+{ lib, ... }:
 let
   # Keep the entire Tailscale range on a private VLAN. A second VLAN lets
   # the same client test the server as an ordinary LAN peer.
+  # Merge at the interface level so adding lan0 preserves tailscale0.
   network = tailnet: lan: {
     networking.useDHCP = false;
-    virtualisation.interfaces.tailscale0.vlan = 1;
-    networking.interfaces.tailscale0.ipv4.addresses = [
-      { address = tailnet; prefixLength = 10; }
-    ];
-  } // (if lan == null then { } else {
-    virtualisation.interfaces.lan0.vlan = 2;
-    networking.interfaces.lan0.ipv4.addresses = [
-      { address = lan; prefixLength = 24; }
-    ];
-  });
+    virtualisation.interfaces = {
+      tailscale0.vlan = 1;
+    } // lib.optionalAttrs (lan != null) {
+      lan0.vlan = 2;
+    };
+    networking.interfaces = {
+      tailscale0.ipv4.addresses = [
+        { address = tailnet; prefixLength = 10; }
+      ];
+    } // lib.optionalAttrs (lan != null) {
+      lan0.ipv4.addresses = [
+        { address = lan; prefixLength = 24; }
+      ];
+    };
+  };
 
   share = path: {
     inherit path;
