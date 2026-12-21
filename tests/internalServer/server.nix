@@ -37,7 +37,7 @@ in
   # invokes the real database backup explicitly after writing a recipe.
   systemd.timers.mealie-backup.enable = false;
   systemd.timers.mealie-db-backup.enable = false;
-  systemd.services = {
+  systemd.services = lib.recursiveUpdate {
     mealie-trigger-backup.enable = false;
     mealie-rsync.enable = false;
 
@@ -82,10 +82,10 @@ in
         ip link set eth0 down
       '';
     };
-  } // lib.genAttrs (map (name: "${name}-docker-compose") (stacks ++ [ "anki-server" ])) (_: {
+  } (lib.genAttrs (map (name: "${name}-docker-compose") (stacks ++ [ "anki-server" ])) (_: {
     # Keep the first Compose failure visible to wait_for_unit.
     serviceConfig.Restart = lib.mkForce "no";
     # Production restart triggers refer to encrypted files.
     restartTriggers = lib.mkForce [ ];
-  });
+  }));
 }
