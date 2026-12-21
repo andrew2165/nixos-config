@@ -184,6 +184,9 @@
       # Nixos-Generators
       # run: sudo nix build .#liveISO
       packages.x86_64-linux = {
+        # Run with nix run .#internalServer-smoke so QEMU can reach registries.
+        internalServer-smoke = (nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest
+          (import ./tests/internalServer-smoke.nix)).driver;
         caddy-wright-flyer = self.nixosConfigurations.wright-flyer2.config.services.caddy.package;
         liveISO = nixos-generators.nixosGenerate {
           system = "x86_64-linux";
