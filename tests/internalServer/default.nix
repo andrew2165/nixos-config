@@ -31,16 +31,23 @@ in
   node.pkgsReadOnly = false;
   defaults.nixpkgs.hostPlatform = "x86_64-linux";
 
-  nodes.server.imports = [
-    (network "100.122.79.75" "192.168.50.1")
-    ./server.nix
-  ];
+  nodes.server = { pkgs, ... }: {
+    imports = [
+      (network "100.122.79.75" "192.168.50.1")
+      ./server.nix
+    ];
+    # TEST-NET-3 stands in for a public destination on the isolated VLAN.
+    networking.interfaces.lan0.ipv4.addresses = [
+      { address = "203.0.113.1"; prefixLength = 24; }
+    ];
+    environment.systemPackages = [ pkgs.dig pkgs.util-linux ];
+  };
 
   nodes.tanker = { pkgs, ... }: {
     imports = [ (network "100.113.228.33" "192.168.50.3") ];
     virtualisation.restrictNetwork = true;
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 445 ];
-    # Both listeners must be reachable before testing outbound restrictions.
+    # The independent client confirms the LAN listener is really open.
     networking.firewall.interfaces.lan0.allowedTCPPorts = [ 445 ];
     users.users.fixture = {
       isSystemUser = true;
@@ -68,14 +75,29 @@ in
 
   nodes.client = { pkgs, ... }: {
     imports = [ (network "100.122.79.76" "192.168.50.2") ];
-    # An unrelated LAN service, independent of Tanker and its SMB rules.
-    networking.firewall.interfaces.lan0.allowedTCPPorts = [ 8080 ];
+    # One HTTP listener on both addresses distinguishes a blocked private
+    # destination from a broken route or a general Docker forwarding failure.
+    networking.interfaces.lan0.ipv4.addresses = [
+      { address = "203.0.113.2"; prefixLength = 24; }
+    ];
+    networking.firewall.interfaces.lan0 = {
+      allowedTCPPorts = [ 53 8080 ];
+      allowedUDPPorts = [ 53 ];
+    };
+    services.dnsmasq = {
+      enable = true;
+      resolveLocalQueries = false;
+      settings = {
+        no-resolv = true;
+        address = [ "/public.test/203.0.113.2" ];
+      };
+    };
     systemd.services.lan-probe = {
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
         DynamicUser = true;
         PrivateTmp = true;
-        ExecStart = "${pkgs.python3}/bin/python -m http.server 8080 --bind 192.168.50.2 --directory /tmp";
+        ExecStart = "${pkgs.python3}/bin/python -m http.server 8080 --bind 0.0.0.0 --directory /tmp";
       };
       after = [ "network-addresses-lan0.service" ];
     };

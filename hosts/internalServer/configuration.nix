@@ -18,6 +18,7 @@
     # Include hardware scan
     ./hardware-configuration.nix
     ./containers.nix
+    ./egress.nix
     ./pocket-id/pocket-id.nix
     # ./caddy/caddy.nix
     ./paperless/paperless.nix
