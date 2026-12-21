@@ -4,6 +4,13 @@
   # https://discourse.nixos.org/t/systemd-mounts-and-systemd-automounts-options-causing-an-error/13796/2
 
   age.secrets.tanker-paperless-smb-pswd.file = ./../../../secrets/tanker-karakeep-smb-pswd.age;
+
+  # Match the Paperless image's default UID and GID before Docker binds
+  # the directory. Only the scheduler's last-run state lives here.
+  systemd.tmpfiles.rules = [
+    "d /var/lib/paperless-beat 0700 1000 1000 -"
+  ];
+
   systemd.mounts = [
     {
       description = "Paperless mount";

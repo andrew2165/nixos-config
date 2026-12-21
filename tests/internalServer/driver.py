@@ -80,8 +80,12 @@ try:
         # Check before Compose removes this boot's containers on shutdown.
         with subtest(f"{phase}: collect Paperless scheduler diagnostics"):
             logs = server.succeed("docker logs paperless-webserver-1 2>&1")
-            if "celerybeat-schedule.db" not in logs:
-                scheduler_errors.append(f"{phase}: missing scheduler startup log")
+            schedule = "/var/lib/paperless-beat/celerybeat-schedule.db"
+            if f". db -> {schedule}" not in logs:
+                scheduler_errors.append(f"{phase}: scheduler did not use local storage")
+            # Check the host side of the bind mount as well as the CLI output.
+            if server.execute(f"test -s {schedule}")[0] != 0:
+                scheduler_errors.append(f"{phase}: missing local schedule database")
             if (
                 "beat raised exception" in logs
                 or "Removing corrupted schedule file" in logs

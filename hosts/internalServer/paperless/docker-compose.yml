@@ -40,11 +40,15 @@ services:
       - "100.122.79.75:8092:8000"
     volumes:
       - /mnt/paperless/data:/usr/src/paperless/data
+      - /var/lib/paperless-beat:/var/lib/paperless-beat
       - /mnt/paperless/media:/usr/src/paperless/media
       - /mnt/paperless/backup:/usr/src/paperless/export
       - /mnt/paperless/ingest:/usr/src/paperless/consume
     env_file: /etc/paperless/docker-compose.env
     environment:
+      # Celery Beat's SQLite schedule needs local file locks. Keep the
+      # rest of Paperless data on Tanker and persist the schedule on reboot.
+      CELERY_BEAT_SCHEDULE: /var/lib/paperless-beat/celerybeat-schedule.db
       PAPERLESS_REDIS: redis://broker:6379
       PAPERLESS_DBHOST: db
       PAPERLESS_DBENGINE: postgresql
