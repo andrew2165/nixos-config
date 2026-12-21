@@ -16,6 +16,11 @@ LAN = "192.168.50.1"
 PORTS = {"planka": 1337, "pocket-id": 1411, "paperless": 8092, "mealie": 9925}
 
 
+def app_url(name):
+    host = "pocket-id.test" if name == "pocket-id" else HOST
+    return f"http://{host}:{PORTS[name]}"
+
+
 def check_network():
     # Prove both paths are live before trusting any negative results.
     for host in (HOST, LAN):
@@ -26,12 +31,12 @@ def check_network():
 
     # Some images report running before their HTTP server is ready.
     # Retry only harmless reads, never a record creation.
-    for name, port in PORTS.items():
+    for name in PORTS:
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
                 response = requests.get(
-                    f"http://{HOST}:{port}/", timeout=5, allow_redirects=False
+                    app_url(name), timeout=5, allow_redirects=False
                 )
                 if 200 <= response.status_code < 400:
                     break
@@ -203,7 +208,7 @@ def main():
     name = sys.argv[2]
     state = Path(f"/tmp/{name}.json")
     saved = json.loads(state.read_text()) if phase == "verify" else None
-    base = f"http://{HOST}:{PORTS[name]}"
+    base = app_url(name)
     with requests.Session() as session:
         result = checks[name](session, base, saved)
     if phase == "create":

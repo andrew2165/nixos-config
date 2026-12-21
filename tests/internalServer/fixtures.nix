@@ -40,7 +40,7 @@ let
       DEFAULT_ADMIN_USERNAME=fixture
     '';
     "/etc/pocket-id/.env" = ''
-      APP_URL=http://100.122.79.75:1411
+      APP_URL=http://pocket-id.test:1411
       ENCRYPTION_KEY=0123456789abcdef0123456789abcdef
       STATIC_API_KEY=pocket-integration-test-only
       TRUST_PROXY=false

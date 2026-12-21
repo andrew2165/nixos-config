@@ -60,6 +60,8 @@ in
       '';
     };
   } // lib.genAttrs (map (name: "${name}-docker-compose") stacks) (_: {
+    # Keep the first Compose failure visible to wait_for_unit.
+    serviceConfig.Restart = lib.mkForce "no";
     # Production restart triggers refer to encrypted files.
     restartTriggers = lib.mkForce [ ];
   });

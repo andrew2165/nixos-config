@@ -69,6 +69,8 @@ in
 
   nodes.client = { pkgs, ... }: {
     imports = [ (network "100.122.79.76" "192.168.50.2") ];
+    # WebAuthn needs a domain. Resolve it only inside the test client.
+    networking.hosts."100.122.79.75" = [ "pocket-id.test" ];
     virtualisation.restrictNetwork = true;
     environment.systemPackages = [
       (pkgs.python3.withPackages (ps: [ ps.requests ps.pillow ]))

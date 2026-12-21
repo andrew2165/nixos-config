@@ -3,7 +3,7 @@
 import json
 from datetime import timedelta
 
-stacks = ("mealie", "paperless", "planka", "pocket-id")
+stacks = ("pocket-id", "mealie", "paperless", "planka")
 units = " ".join(f"-u {name}-docker-compose.service" for name in stacks)
 
 
@@ -74,6 +74,14 @@ try:
                     f"python /etc/checks.py {phase} {name}",
                     timeout=timedelta(minutes=6),
                 )
+
+        # A healthy HTTP endpoint can hide a crashing Celery Beat worker.
+        # Check before Compose removes this boot's containers on shutdown.
+        with subtest(f"{phase}: Paperless scheduler starts without database errors"):
+            logs = server.succeed("docker logs paperless-webserver-1 2>&1")
+            assert "celerybeat-schedule.db" in logs, "No Paperless scheduler startup log"
+            assert "beat raised exception" not in logs, "Paperless scheduler crashed"
+            assert "Removing corrupted schedule file" not in logs, "Paperless schedule file failed to open"
 
         if phase == "create":
             with subtest("Verify Paperless media and Mealie SQL on the storage VM"):
