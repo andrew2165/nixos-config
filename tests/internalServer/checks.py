@@ -1,5 +1,6 @@
 """Run inside the client VM. Only IDs and public keys persist between phases."""
 
+import hashlib
 import io
 import json
 import socket
@@ -35,9 +36,7 @@ def check_network():
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
-                response = requests.get(
-                    app_url(name), timeout=5, allow_redirects=False
-                )
+                response = requests.get(app_url(name), timeout=5, allow_redirects=False)
                 if 200 <= response.status_code < 400:
                     break
             except requests.ConnectionError:
@@ -86,17 +85,47 @@ def mealie(session, base, saved):
     return saved
 
 
+def planka_login(session, base, first_boot):
+    url = base + "/api/access-tokens"
+    response = session.post(
+        url,
+        json={
+            "emailOrUsername": "fixture@example.com",
+            "password": "Planka-Test-Only-123",
+        },
+        timeout=20,
+        allow_redirects=False,
+    )
+    if 200 <= response.status_code < 300:
+        return response.json()["item"]
+    if response.status_code != 403:
+        raise AssertionError(f"Planka login returned HTTP {response.status_code}")
+
+    # Only exercise onboarding for the disposable account on its first boot.
+    # Never submit custom terms, another challenge, or a changed template.
+    challenge = response.json()
+    if not first_boot or challenge.get("message") != "Terms acceptance required":
+        raise AssertionError(f"Planka login refused: {challenge.get('message')}")
+    terms = request(session, "GET", base + "/api/terms?language=en-US").json()["item"]
+    # PLANKA v2.3.1 server/terms/_template/en-US.md
+    template = "03f07fa4887405919f0a569871c5bed69e5fc2e7045b186145dbd8ca09c2351a"
+    if hashlib.sha256(terms["content"].encode()).hexdigest() != template:
+        raise AssertionError("Unexpected Planka terms, stopping fixture login")
+    return request(
+        session,
+        "POST",
+        url + "/accept-terms",
+        json={"pendingToken": challenge["pendingToken"], "signature": template},
+    ).json()["item"]
+
+
 def planka(session, base, saved):
     def create(path, **fields):
         return request(session, "POST", base + "/api/" + path, json=fields).json()[
             "item"
         ]
 
-    token = create(
-        "access-tokens",
-        emailOrUsername="fixture@example.com",
-        password="Planka-Test-Only-123",
-    )
+    token = planka_login(session, base, first_boot=saved is None)
     session.headers["Authorization"] = "Bearer " + token
     if saved is None:
         project = create("projects", name="Integration", type="private")

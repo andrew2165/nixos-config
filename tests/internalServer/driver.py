@@ -57,6 +57,7 @@ with subtest("Provide authenticated, empty Tanker shares before the first mount"
     client.start()
     client.wait_for_unit("multi-user.target")
 
+scheduler_errors = []
 try:
     for phase in ("create", "verify"):
         if phase == "verify":
@@ -77,11 +78,15 @@ try:
 
         # A healthy HTTP endpoint can hide a crashing Celery Beat worker.
         # Check before Compose removes this boot's containers on shutdown.
-        with subtest(f"{phase}: Paperless scheduler starts without database errors"):
+        with subtest(f"{phase}: collect Paperless scheduler diagnostics"):
             logs = server.succeed("docker logs paperless-webserver-1 2>&1")
-            assert "celerybeat-schedule.db" in logs, "No Paperless scheduler startup log"
-            assert "beat raised exception" not in logs, "Paperless scheduler crashed"
-            assert "Removing corrupted schedule file" not in logs, "Paperless schedule file failed to open"
+            if "celerybeat-schedule.db" not in logs:
+                scheduler_errors.append(f"{phase}: missing scheduler startup log")
+            if (
+                "beat raised exception" in logs
+                or "Removing corrupted schedule file" in logs
+            ):
+                scheduler_errors.append(f"{phase}: Paperless scheduler failed")
 
         if phase == "create":
             with subtest("Verify Paperless media and Mealie SQL on the storage VM"):
@@ -91,6 +96,9 @@ try:
                     "gzip -t /srv/backups/mealie-db-dumps/*.sql.gz",
                     "gzip -dc /srv/backups/mealie-db-dumps/*.sql.gz | grep -F 'Integration Soup'",
                 )
+    # Still fail the suite, but let backup and persistence checks run first.
+    if scheduler_errors:
+        raise AssertionError("; ".join(scheduler_errors))
 except Exception:
     # Keep useful diagnostics near the end of the SSH log. Never print env files.
     print(server.execute("docker ps -a; findmnt -t cifs; systemctl --failed")[1])
