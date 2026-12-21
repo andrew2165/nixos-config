@@ -1,21 +1,18 @@
 # On nixosDesktop run: nix run -L .#internalServer-integration
-{ lib, ... }:
+{ ... }:
 let
-  # Keep the entire Tailscale range on a private VLAN. A second VLAN lets
-  # the same client test the server as an ordinary LAN peer.
-  # Merge at the interface level so adding lan0 preserves tailscale0.
+  # All three VMs share two isolated networks. The LAN addresses never
+  # leave QEMU, and the simulated tailnet needs no real Tailscale login.
   network = tailnet: lan: {
     networking.useDHCP = false;
     virtualisation.interfaces = {
       tailscale0.vlan = 1;
-    } // lib.optionalAttrs (lan != null) {
       lan0.vlan = 2;
     };
     networking.interfaces = {
       tailscale0.ipv4.addresses = [
         { address = tailnet; prefixLength = 10; }
       ];
-    } // lib.optionalAttrs (lan != null) {
       lan0.ipv4.addresses = [
         { address = lan; prefixLength = 24; }
       ];
@@ -40,9 +37,11 @@ in
   ];
 
   nodes.tanker = { pkgs, ... }: {
-    imports = [ (network "100.113.228.33" null) ];
+    imports = [ (network "100.113.228.33" "192.168.50.3") ];
     virtualisation.restrictNetwork = true;
     networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 445 ];
+    # Both listeners must be reachable before testing outbound restrictions.
+    networking.firewall.interfaces.lan0.allowedTCPPorts = [ 445 ];
     users.users.fixture = {
       isSystemUser = true;
       group = "users";
@@ -69,6 +68,17 @@ in
 
   nodes.client = { pkgs, ... }: {
     imports = [ (network "100.122.79.76" "192.168.50.2") ];
+    # An unrelated LAN service, independent of Tanker and its SMB rules.
+    networking.firewall.interfaces.lan0.allowedTCPPorts = [ 8080 ];
+    systemd.services.lan-probe = {
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        DynamicUser = true;
+        PrivateTmp = true;
+        ExecStart = "${pkgs.python3}/bin/python -m http.server 8080 --bind 192.168.50.2 --directory /tmp";
+      };
+      after = [ "network-addresses-lan0.service" ];
+    };
     # WebAuthn needs a domain. Resolve it only inside the test client.
     networking.hosts."100.122.79.75" = [ "pocket-id.test" ];
     virtualisation.restrictNetwork = true;

@@ -7,6 +7,36 @@ stacks = ("pocket-id", "mealie", "paperless", "planka")
 units = " ".join(f"-u {name}-docker-compose.service" for name in stacks)
 
 
+def check_lan_isolation() -> None:
+    # Exercise a proposed host policy in the VM only. A closed listener or
+    # broken route must never count as evidence that filtering works.
+    smb = "timeout 5 bash -c 'exec 3<>/dev/tcp/100.113.228.33/445'"
+    lan_probes = (
+        "timeout 5 bash -c 'exec 3<>/dev/tcp/192.168.50.3/445'",
+        "timeout 5 bash -c 'exec 3<>/dev/tcp/192.168.50.2/8080'",
+    )
+    server.succeed(
+        "ip route get 100.113.228.33 | grep -w tailscale0",
+        "ip route get 192.168.50.3 | grep -w lan0",
+        "ip route get 192.168.50.2 | grep -w lan0",
+        smb,
+        *lan_probes,
+    )
+
+    # Only block new host TCP connections. Leave replies to the client,
+    # Docker forwarding and the simulated tailnet untouched.
+    rule = "OUTPUT -o lan0 -p tcp --syn -j REJECT --reject-with tcp-reset"
+    server.succeed(f"iptables -w 5 -I {rule}")
+    try:
+        for probe in lan_probes:
+            server.fail(probe)
+        # Open a fresh connection as well as exercising the existing mounts.
+        server.succeed(smb, "ls /mnt/mealie/ /mnt/paperless/media/")
+    finally:
+        server.succeed(f"iptables -w 5 -D {rule}")
+    server.succeed(*lan_probes)
+
+
 def check_containers() -> None:
     # Inspect only security and networking metadata. Full inspect output
     # includes environment variables, which don't belong in failure logs.
@@ -56,6 +86,7 @@ with subtest("Provide authenticated, empty Tanker shares before the first mount"
     tanker.succeed("printf 'test-only\\ntest-only\\n' | smbpasswd -s -a fixture")
     client.start()
     client.wait_for_unit("multi-user.target")
+    client.wait_for_unit("lan-probe.service")
 
 scheduler_errors = []
 previous_containers = set()
@@ -75,6 +106,9 @@ try:
             reused = previous_containers & current
             assert not reused, f"Containers survived Compose teardown: {reused}"
             previous_containers = current
+
+        with subtest(f"{phase}: block direct LAN connections while keeping Tanker SMB"):
+            check_lan_isolation()
 
         for name in stacks:
             with subtest(f"{phase}: {name} from a separate client"):
