@@ -14,6 +14,8 @@
   systemd.mounts = [
     {
       description = "Paperless mount";
+      # Reverse ordering at shutdown keeps the network up through unmount.
+      after = [ "internalServer-tailscale-ready.service" ];
       what = "//100.113.228.33/paperless";
       where = "/mnt/paperless";
       type = "cifs";
@@ -76,6 +78,8 @@
       "docker.socket"
       "internalServer-tailscale-ready.service"
       "mnt-paperless.automount"
+      # Stop the containers before systemd unmounts their CIFS bind sources.
+      "mnt-paperless.mount"
     ];
   };
 

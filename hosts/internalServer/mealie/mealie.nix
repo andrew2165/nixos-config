@@ -18,6 +18,8 @@
   systemd.mounts = [
     {
       description = "mealie backup mount";
+      # Keep the Tailscale route available until CIFS finishes unmounting.
+      after = [ "internalServer-tailscale-ready.service" ];
       what = "//100.113.228.33/self-hosted-services";
       where = "/mnt/mealie";
       type = "cifs";

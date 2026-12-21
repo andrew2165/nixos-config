@@ -43,7 +43,12 @@ in
     internalServer-tailscale-ready = {
       requires = lib.mkForce [ "docker.service" ];
       wants = [ "network-online.target" ];
-      after = lib.mkForce [ "docker.service" "network-online.target" ];
+      # The simulated address unit plays the role of tailscaled at shutdown.
+      after = lib.mkForce [
+        "docker.service"
+        "network-online.target"
+        "network-addresses-tailscale0.service"
+      ];
       path = [ pkgs.iproute2 pkgs.docker pkgs.docker-compose ];
       serviceConfig.TimeoutStartSec = "20min";
       script = lib.mkForce ''

@@ -58,6 +58,7 @@ with subtest("Provide authenticated, empty Tanker shares before the first mount"
     client.wait_for_unit("multi-user.target")
 
 scheduler_errors = []
+previous_containers = set()
 try:
     for phase in ("create", "verify"):
         if phase == "verify":
@@ -68,6 +69,12 @@ try:
             f"{phase}: production services, CIFS, AppArmor and network exposure"
         ):
             check_server()
+            # Compose runs "down" on shutdown. Reusing an old container can
+            # hide a failed stop even if Docker starts it successfully again.
+            current = set(server.succeed("docker ps -q").split())
+            reused = previous_containers & current
+            assert not reused, f"Containers survived Compose teardown: {reused}"
+            previous_containers = current
 
         for name in stacks:
             with subtest(f"{phase}: {name} from a separate client"):
