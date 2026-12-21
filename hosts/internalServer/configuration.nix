@@ -42,6 +42,8 @@
   ];
 
   # TODO: Review applicable CVEs for the kernel, system packages and container images.
+  # TODO: Recheck nixos-26.11 for OpenSSL 3.5.10 or later, or backported fixes.
+  # Update the nixpkgs lock, verify the selected package, and rerun the VM suite.
   # Deploy the default branch daily. Update and review flake.lock in Git.
   system.autoUpgrade = {
     enable = true;
