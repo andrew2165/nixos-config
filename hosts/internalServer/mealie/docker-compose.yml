@@ -1,10 +1,10 @@
 services:
   mealie:
-    image: ghcr.io/mealie-recipes/mealie:latest # 
+    image: ghcr.io/mealie-recipes/mealie:v3.33.0
     container_name: mealie
     restart: always
     ports:
-        - "9925:9000" # 
+        - "100.122.79.75:9925:9000"
     deploy:
       resources:
         limits:
@@ -15,6 +15,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - default
+      - database
 
   postgres:
     container_name: postgres
@@ -28,7 +31,13 @@ services:
       interval: 30s
       timeout: 20s
       retries: 3
+    networks:
+      - database
 
 volumes:
   mealie-data:
   mealie-pgdata:
+
+networks:
+  database:
+    internal: true

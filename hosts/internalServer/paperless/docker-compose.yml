@@ -4,6 +4,13 @@ services:
     restart: unless-stopped
     volumes:
       - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - database
   db:
     image: docker.io/library/postgres:17
     restart: unless-stopped
@@ -13,14 +20,24 @@ services:
     environment:
       POSTGRES_DB: paperless
       POSTGRES_USER: paperless
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - database
   webserver:
-    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.2
     restart: unless-stopped
     depends_on:
-      - db
-      - broker
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
     ports:
-      - "8092:8000"
+      - "100.122.79.75:8092:8000"
     volumes:
       - /mnt/paperless/data:/usr/src/paperless/data
       - /mnt/paperless/media:/usr/src/paperless/media
@@ -30,8 +47,16 @@ services:
     environment:
       PAPERLESS_REDIS: redis://broker:6379
       PAPERLESS_DBHOST: db
+      PAPERLESS_DBENGINE: postgresql
+    networks:
+      - default
+      - database
 volumes:
   data:
   media:
   pgdata:
   redisdata:
+
+networks:
+  database:
+    internal: true

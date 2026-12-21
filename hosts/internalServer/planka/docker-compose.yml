@@ -1,6 +1,6 @@
 services:
   planka:
-    image: ghcr.io/plankanban/planka:latest
+    image: ghcr.io/plankanban/planka:2.3.1
     restart: unless-stopped
     volumes:
       - /home/andrew/planka/data:/app/data
@@ -23,6 +23,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    networks:
+      - default
+      - database
 
   postgres:
     image: postgres:16-alpine
@@ -41,7 +44,13 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
+    networks:
+      - database
 
 secrets:
   planka-postgres-password:
     file: /etc/planka/postgres-password
+
+networks:
+  database:
+    internal: true

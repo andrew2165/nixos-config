@@ -8,7 +8,7 @@ services:
       # Reuse the writable data bind mount for the v3 cache.
       CACHE_PATH: /app/data/cache
     ports:
-      - 1411:1411
+      - "100.122.79.75:1411:1411"
     volumes:
       - "/home/andrew/pocket-id/data:/app/data"
     # Optional healthcheck
