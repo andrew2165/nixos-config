@@ -1,5 +1,6 @@
 { lib, pkgs, ... }:
 let
+  # Anki is loaded from the Nix store, so only pull registry images here.
   stacks = [ "mealie" "paperless" "planka" "pocket-id" ];
   composeFile = name: ../../hosts/internalServer + "/${name}/docker-compose.yml";
 in
@@ -40,7 +41,22 @@ in
     mealie-trigger-backup.enable = false;
     mealie-rsync.enable = false;
 
-    # All four production units already wait for this gate. Pull images
+    # Reproduce the external volume used by the existing sync server.
+    anki-server-docker-compose.preStart = ''
+      # Seed once. A missing volume after reboot must fail the test.
+      if test -e /var/lib/anki-seeded; then
+        exit 0
+      fi
+      docker volume create anki-server_anki-sync-server-data >/dev/null
+      docker run --rm --pull=never --network none \
+        -v anki-server_anki-sync-server-data:/anki_data redis:8 \
+        sh -ec 'mkdir -p /anki_data/admin
+                touch /anki_data/admin/previous-install
+                chown 1000:1000 /anki_data /anki_data/admin'
+      touch /var/lib/anki-seeded
+    '';
+
+    # All production units already wait for this gate. Pull images
     # before their normal startup timeouts begin, then cut off the uplink.
     internalServer-tailscale-ready = {
       requires = lib.mkForce [ "docker.service" ];
@@ -66,7 +82,7 @@ in
         ip link set eth0 down
       '';
     };
-  } // lib.genAttrs (map (name: "${name}-docker-compose") stacks) (_: {
+  } // lib.genAttrs (map (name: "${name}-docker-compose") (stacks ++ [ "anki-server" ])) (_: {
     # Keep the first Compose failure visible to wait_for_unit.
     serviceConfig.Restart = lib.mkForce "no";
     # Production restart triggers refer to encrypted files.

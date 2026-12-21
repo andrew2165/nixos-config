@@ -25,6 +25,8 @@ in {
     [ mbp endeavor-nixos desktop-knvu2bv-wsl ];
   "tailscale-auth-key1.age".publicKeys =
     [ mbp endeavor-nixos nixPi-test desktop-knvu2bv-wsl ];
+  "anki-sync-password.age".publicKeys = [ mbp endeavor-nixos-internalServer ];
+
   # Shared Tanker SMB credential for Mealie, Paperless, and Hermes backups.
   # Keep the historical filename; this is not a Karakeep-only secret.
   "tanker-karakeep-smb-pswd.age".publicKeys =

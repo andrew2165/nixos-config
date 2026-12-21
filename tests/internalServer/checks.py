@@ -1,5 +1,6 @@
 """Run inside the client VM. Only IDs and public keys persist between phases."""
 
+import gzip
 import hashlib
 import io
 import json
@@ -14,7 +15,13 @@ from PIL import Image, ImageDraw, ImageFont
 
 HOST = "100.122.79.75"
 LAN = "192.168.50.1"
-PORTS = {"planka": 1337, "pocket-id": 1411, "paperless": 8092, "mealie": 9925}
+PORTS = {
+    "anki-server": 8080,
+    "planka": 1337,
+    "pocket-id": 1411,
+    "paperless": 8092,
+    "mealie": 9925,
+}
 
 
 def app_url(name):
@@ -33,10 +40,11 @@ def check_network():
     # Some images report running before their HTTP server is ready.
     # Retry only harmless reads, never a record creation.
     for name in PORTS:
+        url = app_url(name) + ("/health" if name == "anki-server" else "/")
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
-                response = requests.get(app_url(name), timeout=5, allow_redirects=False)
+                response = requests.get(url, timeout=5, allow_redirects=False)
                 if 200 <= response.status_code < 400:
                     break
             except requests.ConnectionError:
@@ -62,6 +70,22 @@ def request(session, method, url, **kwargs):
     if not 200 <= response.status_code < 300:
         raise AssertionError(f"{method} {url} returned HTTP {response.status_code}")
     return response
+
+
+def anki(session, base, saved):
+    # Use the sync client's multipart login protocol. Never log or save the key.
+    for password, expected in (("wrong", 403), ("Anki-VM-Only-Password-1234", 200)):
+        data = json.dumps({"u": "admin", "p": password}).encode()
+        result = session.post(
+            base + "/sync/hostKey",
+            data={"c": "1"},
+            files={"data": ("data", gzip.compress(data))},
+            timeout=15,
+            allow_redirects=False,
+        )
+        assert result.status_code == expected, result.status_code
+    assert result.json()["key"]
+    return True
 
 
 def mealie(session, base, saved):
@@ -229,6 +253,7 @@ def main():
         return
 
     checks = {
+        "anki-server": anki,
         "mealie": mealie,
         "planka": planka,
         "pocket-id": pocket_id,

@@ -18,6 +18,7 @@
     # Include hardware scan
     ./hardware-configuration.nix
     ./containers.nix
+    ./anki-server/anki-server.nix
     ./networking
     ./pocket-id/pocket-id.nix
     ./paperless/paperless.nix

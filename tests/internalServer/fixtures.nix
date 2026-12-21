@@ -2,6 +2,7 @@
 let
   # These values are public test data. No production age identity is loaded.
   fixtures = {
+    "/run/agenix/anki-sync-password" = "Anki-VM-Only-Password-1234";
     "/run/test-smb" = ''
       username=fixture
       password=test-only
@@ -65,6 +66,8 @@ in
           install -D -m 0400 ${pkgs.writeText "fixture" contents} ${path}
         '') fixtures)}
         chown 1000:100 /etc/planka/postgres-password
+        chgrp 38080 /run/agenix/anki-sync-password
+        chmod 0440 /run/agenix/anki-sync-password
       '';
     };
   };

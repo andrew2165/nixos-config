@@ -3,7 +3,7 @@
 import json
 from datetime import timedelta
 
-stacks = ("pocket-id", "mealie", "paperless", "planka")
+stacks = ("anki-server", "pocket-id", "mealie", "paperless", "planka")
 units = " ".join(f"-u {name}-docker-compose.service" for name in stacks)
 
 
@@ -47,7 +47,7 @@ def check_containers() -> None:
     config = server.succeed(
         "docker inspect -f '{{.Name}} {{.AppArmorProfile}} {{json .HostConfig.PortBindings}}' $(docker ps -q)"
     )
-    assert len(config.splitlines()) == 8, config
+    assert len(config.splitlines()) == 9, config
     published = []
     for line in config.splitlines():
         name, profile, bindings = line.split(" ", 2)
@@ -56,7 +56,7 @@ def check_containers() -> None:
             for address in addresses:
                 assert address["HostIp"] == "100.122.79.75", name
                 published.append(int(address["HostPort"]))
-    assert sorted(published) == [1337, 1411, 8092, 9925], published
+    assert sorted(published) == [1337, 1411, 8080, 8092, 9925], published
 
 
 def check_server() -> None:
@@ -125,6 +125,15 @@ try:
                     f"python /etc/checks.py {phase} {name}",
                     timeout=timedelta(minutes=6),
                 )
+
+        with subtest(f"{phase}: Anki uses the existing account and volume"):
+            server.succeed(
+                "docker exec anki-server-anki-server-1 /bin/python -c '"
+                'from pathlib import Path; account = Path("/anki_data/admin"); '
+                'assert (account / "previous-install").exists(); '
+                'assert (account / "media.db").stat().st_size > 0'
+                "'"
+            )
 
         # A healthy HTTP endpoint can hide a crashing Celery Beat worker.
         # Check before Compose removes this boot's containers on shutdown.
