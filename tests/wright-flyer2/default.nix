@@ -39,7 +39,7 @@ in {
       users.users.root.hashedPassword = lib.mkForce null;
       services.tailscale.enable = lib.mkForce false;
       virtualisation = { cores = 2; memorySize = 2048; diskSize = 8192; };
-      environment.systemPackages = [ hostCaddy ];
+      environment.systemPackages = [ hostCaddy pkgs.libcap pkgs.iputils ];
       environment.etc."expected-caddy-version".text = "v${hostCaddy.version}";
       networking.interfaces.eth0.ipv4.addresses = [
         { address = "10.0.2.15"; prefixLength = 24; }
