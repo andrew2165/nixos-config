@@ -54,7 +54,7 @@
 
     boot.loader.grub.enable = true;
     boot.loader.grub.device = "/dev/sda";
-    boot.loader.grub.configurationLimit = 1; # Number of configs retained
+    boot.loader.grub.configurationLimit = 3; # Show up to three generations in GRUB.
     boot.initrd.availableKernelModules = [ "ahci" "xhci_pci" "virtio_pci" "virtio_scsi" "sd_mod" "sr_mod" "ext4" ];
 
     users.users = {
