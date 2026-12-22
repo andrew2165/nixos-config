@@ -1,0 +1,187 @@
+"""Exercise the actual host firewall, Caddy package and Podman unit."""
+
+import json
+from datetime import timedelta
+from shlex import quote
+
+
+def tcp(address: str, port: int) -> str:
+    return f"timeout 4 bash -c 'exec 3<>/dev/tcp/{address}/{port}'"
+
+
+KUMA = "uptime-kuma-uptime-kuma"
+NETWORK_UNIT = "podman-network-uptime-kuma_default.service"
+KUMA_UNIT = f"podman-{KUMA}.service"
+
+
+def check_shutdown(boot_id: str) -> None:
+    failures = []
+    for unit in (KUMA_UNIT, NETWORK_UNIT):
+        status, output = server.execute(f"cat /var/lib/{unit}.{boot_id}.stop-results")
+        if status or output.splitlines() != ["success"]:
+            failures.append(f"{unit}: {output.strip() or 'missing stop result'}")
+    assert not failures, "Unclean shutdown: " + ", ".join(failures)
+
+
+def check_redaction() -> None:
+    config = json.loads(server.succeed(
+        "caddy adapt --adapter caddyfile --config /etc/caddy/caddy_config 2>/tmp/adapt.err "
+        "|| { cat /tmp/adapt.err >&2; exit 1; }"
+    ))
+    writers = [log.get("writer", {}) for log in config["logging"]["logs"].values()]
+    for name in ("jellyfin", "test"):
+        path = f"/var/log/caddy/{name}.log"
+        writer = next(w for w in writers if w.get("filename") == path)
+        assert writer["roll_size_mb"] == 10 and writer["roll_keep"] == 5, path
+        assert writer["roll_keep_days"] == 14, path
+
+    trace = client.succeed("python /etc/checks.py log-request").strip()
+    assert len(trace) == 32 and trace.isalnum()
+    # A unique positive marker prevents empty or previous-boot logs passing.
+    server.wait_until_succeeds(
+        f"grep -Fq 'trace={trace}' /var/log/caddy/jellyfin.log",
+        timeout=timedelta(seconds=10),
+    )
+    server.succeed(
+        "grep -Fq '/caddy-security/oauth2/test-two/authorization-code-callback' /var/log/caddy/test.log",
+        "journalctl --sync",
+        "journalctl -b -u caddy.service --no-pager -o cat > /tmp/caddy-journal",
+        "grep -Fq 'Successful login' /tmp/caddy-journal",
+        # Fail on matching credentials or unreadable files. Never print the lines.
+        "rc=0; grep -E 'wf2-secret-|fixture-(generic_test|mealie|test-two)|eyJ[A-Za-z0-9_-]+\\.eyJ' "
+        "/tmp/caddy-journal /var/log/caddy/*.log >/dev/null || rc=$?; test $rc -eq 1",
+    )
+
+
+def check_restore() -> None:
+    # Use SQLite's online backup API so committed WAL entries are included.
+    image = server.succeed("podman inspect --format '{{.Image}}' " + KUMA).strip()
+    server.succeed(
+        "src=$(podman volume inspect --format '{{.Mountpoint}}' uptime_uptime-kuma-data) && "
+        'test -s "$src/kuma.db" && sqlite3 -readonly "$src/kuma.db" ".timeout 10000" '
+        '".backup /tmp/kuma-backup.db"',
+        # A WAL-mode snapshot may need to create its own shared-memory file.
+        "test -s /tmp/kuma-backup.db && "
+        "test \"$(sqlite3 /tmp/kuma-backup.db 'PRAGMA integrity_check;')\" = ok",
+        "podman volume create kuma-restore",
+        "dst=$(podman volume inspect --format '{{.Mountpoint}}' kuma-restore) && "
+        'test -n "$dst" && test ! -e "$dst/kuma.db" && '
+        'sqlite3 "$dst/kuma.db" ".restore /tmp/kuma-backup.db"',
+    )
+    # Free the existing tailnet endpoint. Never overwrite the original volume.
+    server.succeed(f"systemctl stop {KUMA_UNIT}")
+    try:
+        server.succeed(
+            "podman run -d --name restored-kuma --pull=never --network uptime-kuma_default "
+            "--dns=100.64.0.2 -e UPTIME_KUMA_DB_TYPE=sqlite -v kuma-restore:/app/data "
+            f"-p 100.86.9.58:8001:3001 {quote(image)}"
+        )
+        client.wait_until_succeeds("python /etc/checks.py kuma", timeout=timedelta(minutes=2))
+        client.succeed("python /etc/checks.py verify")
+    finally:
+        server.succeed("podman rm -f --ignore restored-kuma", f"systemctl start {KUMA_UNIT}")
+
+
+def check_container_permissions() -> None:
+    info = "podman inspect --format "
+    assert server.succeed(info + "'{{.HostConfig.Privileged}}' " + KUMA).strip() == "false"
+    image = server.succeed(info + "'{{.Image}}' " + KUMA).strip()
+    # Compare with the same local image under Podman's default capability set.
+    mask = "grep ^CapBnd: /proc/self/status"
+    baseline = server.succeed(
+        f"podman run --rm --pull=never --network=none --entrypoint grep {quote(image)} "
+        "^CapBnd: /proc/self/status"
+    )
+    actual = server.succeed(f"podman exec {KUMA} {mask}")
+    print(f"Default capabilities: {baseline}Kuma capabilities: {actual}")
+    assert int(actual.split()[-1], 16) & ~int(baseline.split()[-1], 16) == 0
+
+
+def check_caddy() -> None:
+    # Check the running process, not just a caddy executable on PATH.
+    executable = "/proc/$(systemctl show -p MainPID --value caddy.service)/exe"
+    server.succeed(
+        f"test {executable} -ef $(command -v caddy)",
+        f"test $({executable} version | cut -d' ' -f1) = $(cat /etc/expected-caddy-version)",
+        "ip link show eth0 | grep -q 'state DOWN'",
+    )
+    modules = server.succeed(f"{executable} list-modules --versions").splitlines()
+    # Review upgrades explicitly, even if Caddy starts with a different plugin.
+    for expected in (
+        "security v1.8.1",
+        "http.handlers.authenticator v1.8.1",
+        "http.handlers.authorization v1.8.1",
+        "http.handlers.crowdsec v0.15.0",
+    ):
+        assert expected in modules, f"Missing or mismatched Caddy module: {expected}"
+
+    # Transfer only the public root certificate over the test driver channel.
+    cert = server.succeed(
+        "find /var/lib/caddy -path '*/pki/authorities/local/root.crt' -exec base64 -w0 {} +"
+    ).strip()
+    assert cert, "Caddy did not create its local CA"
+    client.succeed(f"echo {quote(cert)} | base64 -d > /tmp/caddy-root.crt")
+
+
+client.start()
+client.wait_for_unit("dnsmasq.service")
+client.wait_for_unit("fixtures.service")
+client.wait_for_open_port(1411)
+first_boot = ""
+for phase in ("first boot", "reboot"):
+    if phase == "reboot":
+        server.shutdown()
+    server.start()
+    server.wait_for_unit("cache-kuma.service", timeout=timedelta(minutes=11))
+    server.wait_for_unit("sshd.service")
+    server.wait_for_unit("caddy.service")
+    server.wait_for_open_port(9099)
+    boot_id = server.succeed("cat /proc/sys/kernel/random/boot_id").strip()
+    if phase == "first boot":
+        first_boot = boot_id
+    else:
+        assert boot_id != first_boot
+
+    with subtest(f"{phase}: public HTTPS and protected OIDC routes"):
+        check_caddy()
+        client.wait_until_succeeds("python /etc/checks.py proxy", timeout=timedelta(seconds=60))
+
+    with subtest(f"{phase}: Caddy rotation settings and credential redaction"):
+        check_redaction()
+
+    with subtest(f"{phase}: SSH restricted to the simulated tailnet"):
+        server.succeed(tcp("100.86.9.58", 9099))
+        client.succeed(tcp("192.0.2.1", 80), tcp("100.86.9.58", 22))
+        client.fail(tcp("192.0.2.1", 22), tcp("100.86.9.58", 9099))
+
+    with subtest(f"{phase}: Kuma UI, Socket.IO, port binding and volume"):
+        server.wait_for_unit("podman-uptime-kuma-uptime-kuma.service")
+        client.wait_until_succeeds("python /etc/checks.py kuma", timeout=timedelta(seconds=120))
+        client.fail(tcp("192.0.2.1", 8001))
+        published = server.succeed("podman port uptime-kuma-uptime-kuma 3001/tcp")
+        assert published.strip() == "100.86.9.58:8001", published
+
+    with subtest(f"{phase}: Kuma permissions and fresh hostname-based HTTP heartbeat"):
+        dns = server.succeed("podman network inspect --format '{{.DNSEnabled}}' uptime-kuma_default")
+        assert dns.strip() == "false", dns
+        check_container_permissions()
+        mode = "create" if phase == "first boot" else "verify"
+        client.succeed(f"python /etc/checks.py {mode}")
+
+with subtest("Restore a live Kuma backup into a clean volume and verify a new heartbeat"):
+    check_restore()
+
+with subtest("A valid login without the Mealie role must be forbidden"):
+    server.succeed(
+        "sed 's|action add role mealie/user|action add role other/user|' "
+        "/etc/caddy/caddy_config > /tmp/denied.caddy",
+        "caddy reload --adapter caddyfile --config /tmp/denied.caddy",
+    )
+    client.wait_until_succeeds("python /etc/checks.py forbidden", timeout=timedelta(seconds=45))
+
+with subtest("An offline Jellyfin upstream fails visibly"):
+    client.succeed("systemctl stop fixtures.service", "python /etc/checks.py offline")
+
+# Check last so teardown regressions do not mask the other reboot tests.
+with subtest("Kuma and its Podman network stopped cleanly during poweroff"):
+    check_shutdown(first_boot)

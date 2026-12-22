@@ -189,6 +189,11 @@
           (import ./tests/internalServer)).driver;
         internalServer-smoke = (nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest
           (import ./tests/internalServer-smoke.nix)).driver;
+        wright-flyer2-integration = (nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest
+          (import ./tests/wright-flyer2 {
+            caddyPkgs = nixpkgs-unstable.legacyPackages.x86_64-linux;
+            hostCaddy = self.nixosConfigurations.wright-flyer2.config.services.caddy.package;
+          })).driver;
         caddy-wright-flyer = self.nixosConfigurations.wright-flyer2.config.services.caddy.package;
         liveISO = nixos-generators.nixosGenerate {
           system = "x86_64-linux";

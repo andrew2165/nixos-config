@@ -1,0 +1,20 @@
+output file {args[0]} {
+	roll_size 10MiB
+	roll_keep 5
+	roll_keep_for 14d
+}
+format filter {
+	wrap json
+	fields {
+		request>uri query {
+			delete code
+			delete state
+			delete access_token
+			delete refresh_token
+			delete id_token
+			delete api_key
+		}
+		request>headers>Referer delete
+		resp_headers>Location delete
+	}
+}

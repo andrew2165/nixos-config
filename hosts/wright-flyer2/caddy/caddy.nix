@@ -6,6 +6,10 @@
     };
 
 
+    # File writer changes require a restart, even when the Caddyfile is unchanged.
+    environment.etc."caddy/access-log.caddy".source = ./access-log.caddy;
+    systemd.services.caddy.restartTriggers = [ ./access-log.caddy ];
+
     # Keep install checks disabled for plugin subdirectory false positives.
     # See https://github.com/NixOS/nixpkgs/issues/430090
     services.caddy = {
@@ -18,7 +22,7 @@
                 "github.com/hslatman/caddy-crowdsec-bouncer/http@v0.15.0"
             ];
             # Update this hash when the Caddy or plugin sources change.
-            hash = "sha256-m3Z3b6AqUd2pamR74OklMDGhgbJRBQ9sExNtG+9BH0g=";
+            hash = "sha256-SKiJmCOMXpONqxLPFQ8YgRZg/D9geUb1cmezBQMN6IY=";
             doInstallCheck = false;
         };
         logDir = "/var/log/caddy";

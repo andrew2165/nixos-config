@@ -2,6 +2,9 @@
 
 { pkgs, lib, config, ... }:
 
+let
+  tailscaleIPv4 = "100.86.9.58";
+in
 {
   # Runtime
   # virtualisation.podman = {
@@ -14,6 +17,7 @@
   networking.firewall.interfaces = let
     matchAll = if !config.networking.nftables.enable then "podman+" else "podman*";
   in {
+    tailscale0.allowedTCPPorts = [ 8001 ];
     "${matchAll}".allowedUDPPorts = [ 53 ];
   };
 
@@ -26,19 +30,26 @@
       "uptime_uptime-kuma-data:/app/data:rw"
     ];
     ports = [
-      "8001:3001/tcp"
+      "${tailscaleIPv4}:8001:3001/tcp"
     ];
     log-driver = "journald";
     extraOptions = [
-      "--network-alias=uptime-kuma"
       "--network=uptime-kuma_default"
     ];
   };
   systemd.services."podman-uptime-kuma-uptime-kuma" = {
+    # Retry through systemd if tailscaled is still acquiring the address.
+    wants = [ "tailscaled.service" ];
+    preStart = lib.mkBefore ''
+      ${pkgs.iproute2}/bin/ip -4 -o addr show dev tailscale0 |
+        ${pkgs.gnugrep}/bin/grep -Fq "inet ${tailscaleIPv4}/"
+    '';
     serviceConfig = {
+      RestartSec = "10s";
       Restart = lib.mkOverride 90 "always";
     };
     after = [
+      "tailscaled.service"
       "podman-network-uptime-kuma_default.service"
     ];
     requires = [
@@ -58,10 +69,21 @@
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStop = "podman network rm -f uptime-kuma_default";
+      ExecStop = "${pkgs.podman}/bin/podman network rm uptime-kuma_default";
     };
     script = ''
-      podman network inspect uptime-kuma_default || podman network create uptime-kuma_default
+      # Kuma has no sibling containers. Avoid restarting Aardvark during poweroff.
+      network=uptime-kuma_default
+      if podman network exists "$network"; then
+        dns=$(podman network inspect --format '{{.DNSEnabled}}' "$network")
+        if [ "$dns" = false ]; then
+          exit 0
+        fi
+        # Migrate the old bridge only when unused. Never force-remove containers.
+        test "$dns" = true
+        podman network rm "$network"
+      fi
+      podman network create --disable-dns "$network"
     '';
     partOf = [ "podman-compose-uptime-kuma-root.target" ];
     wantedBy = [ "podman-compose-uptime-kuma-root.target" ];
