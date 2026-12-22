@@ -78,6 +78,24 @@
 	}
 }
 
+(safe_access_log) {
+	format filter {
+		wrap json
+		fields {
+			request>uri query {
+				delete code
+				delete state
+				delete access_token
+				delete refresh_token
+				delete id_token
+				delete api_key
+			}
+			request>headers>Referer delete
+			resp_headers>Location delete
+		}
+	}
+}
+
 id.lab.test {
 	tls internal
 	reverse_proxy issuer.test:1411
@@ -87,6 +105,7 @@ jellyfin.lab.test {
 	tls internal
 	log {
 		output file /var/log/caddy/jellyfin.log
+		import safe_access_log
 	}
 	reverse_proxy media.test:8096
 }
@@ -119,6 +138,7 @@ test-two.lab.test {
 	tls internal
 	log {
 		output file /var/log/caddy/test.log
+		import safe_access_log
 	}
 	@auth path /caddy-security/*
 	route @auth {

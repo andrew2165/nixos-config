@@ -2,6 +2,12 @@
 { caddyPkgs, hostCaddy }:
 { ... }:
 let
+  # Preserve the result of the actual poweroff transaction across server boots.
+  recordStop = pkgs: pkgs.writeShellScript "record-kuma-stop" ''
+    read -r boot < /proc/sys/kernel/random/boot_id
+    printf '%s\n' "$SERVICE_RESULT" >> "/var/lib/$1.$boot.stop-results"
+  '';
+
   network = tail: wan: {
     networking.useDHCP = false;
     virtualisation.interfaces = {
@@ -39,7 +45,7 @@ in {
       users.users.root.hashedPassword = lib.mkForce null;
       services.tailscale.enable = lib.mkForce false;
       virtualisation = { cores = 2; memorySize = 2048; diskSize = 8192; };
-      environment.systemPackages = [ hostCaddy ];
+      environment.systemPackages = [ hostCaddy pkgs.sqlite ];
       environment.etc."expected-caddy-version".text = "v${hostCaddy.version}";
       networking.interfaces.eth0.ipv4.addresses = [
         { address = "10.0.2.15"; prefixLength = 24; }
@@ -68,7 +74,10 @@ in {
       systemd.services.podman-uptime-kuma-uptime-kuma = {
         requires = [ "cache-kuma.service" ];
         after = [ "cache-kuma.service" "network-addresses-tailscale0.service" ];
+        serviceConfig.ExecStopPost = lib.mkAfter [ "${recordStop pkgs} %n" ];
       };
+      systemd.services."podman-network-uptime-kuma_default".serviceConfig.ExecStopPost =
+        lib.mkAfter [ "${recordStop pkgs} %n" ];
       # A live listener makes the negative test sensitive to blanket trust.
       systemd.services.canary = {
         wantedBy = [ "multi-user.target" ];

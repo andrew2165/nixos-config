@@ -3,8 +3,10 @@
 import json
 import sys
 import time
+import uuid
 from queue import Empty, Queue
 from pathlib import Path
+from threading import Event
 from urllib.parse import urlsplit
 
 import requests
@@ -31,6 +33,21 @@ def check_site(host, expected):
         assert expected in response.text
 
 
+def check_log_request():
+    params = {key: "wf2-secret-" + key for key in (
+        "api_key", "code", "state", "access_token", "refresh_token", "id_token"
+    )}
+    params["trace"] = uuid.uuid4().hex
+    response = requests.get(
+        "https://jellyfin.lab.test/probe", params=params, verify=CA, timeout=8,
+        headers={"Referer": "https://test.lab.test/?code=wf2-secret-referer"},
+    )
+    response.raise_for_status()
+    # Redaction must affect only the logs and preserve the upstream request.
+    assert response.json()["path"] == response.request.path_url
+    print(params["trace"])
+
+
 def check_monitor(create):
     api = socketio.Client(reconnection=False)
     saved = Path("/tmp/kuma-monitors.json")
@@ -44,8 +61,12 @@ def check_monitor(create):
         assert result["ok"], (event, result.get("msg"))
         return result
 
+    # Kuma awaits sendInfo before registering its Socket.IO RPC handlers.
+    ready = Event()
+    api.on("info", lambda _info: ready.set())
     api.connect("http://100.86.9.58:8001", transports=["polling"])
     try:
+        assert ready.wait(15), "Kuma did not finish initializing the socket"
         assert api.call("needSetup", timeout=10) == create
         if create:
             call("setup", (credentials["username"], credentials["password"]))
@@ -86,6 +107,8 @@ def wait_for_http(events, state, timeout=90):
 
 if sys.argv[1] in ("create", "verify"):
     check_monitor(sys.argv[1] == "create")
+elif sys.argv[1] == "log-request":
+    check_log_request()
 elif sys.argv[1] == "forbidden":
     denied = requests.get("https://mealie.lab.test/probe", verify=CA, timeout=8)
     assert denied.status_code == 403

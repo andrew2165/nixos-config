@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             f"https://{CLIENTS[client]}.lab.test/caddy-security/oauth2/{client}/authorization-code-callback"
         ):
             return self.reply({"error": "invalid_redirect"}, 400)
-        code = secrets.token_hex(16)
+        code = "wf2-secret-code-" + secrets.token_hex(16)
         codes[code] = params
         self.send_response(302)
         self.send_header("Location", callback + "?" + urlencode(dict(code=code, state=params["state"])))
@@ -80,7 +80,8 @@ class Handler(BaseHTTPRequestHandler):
         claims = dict(USER, iss=ISSUER, aud=client, exp=now + 3600, iat=now,
                       nonce=request.get("nonce"), preferred_username="alice")
         token = jwt.encode(claims, KEY, algorithm="RS256", headers={"kid": "fixture"})
-        self.reply(dict(id_token=token, access_token="fixture", token_type="Bearer", expires_in=3600))
+        self.reply(dict(id_token=token, access_token="wf2-secret-access",
+                        refresh_token="wf2-secret-refresh", token_type="Bearer", expires_in=3600))
 
 
 if __name__ == "__main__":

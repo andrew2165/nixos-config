@@ -9,6 +9,65 @@ def tcp(address: str, port: int) -> str:
 
 
 KUMA = "uptime-kuma-uptime-kuma"
+NETWORK_UNIT = "podman-network-uptime-kuma_default.service"
+KUMA_UNIT = f"podman-{KUMA}.service"
+
+
+def check_shutdown(boot_id: str) -> None:
+    failures = []
+    for unit in (KUMA_UNIT, NETWORK_UNIT):
+        status, output = server.execute(f"cat /var/lib/{unit}.{boot_id}.stop-results")
+        if status or output.splitlines() != ["success"]:
+            failures.append(f"{unit}: {output.strip() or 'missing stop result'}")
+    assert not failures, "Unclean shutdown: " + ", ".join(failures)
+
+
+def check_redaction() -> None:
+    trace = client.succeed("python /etc/checks.py log-request").strip()
+    assert len(trace) == 32 and trace.isalnum()
+    # A unique positive marker prevents empty or previous-boot logs passing.
+    server.wait_until_succeeds(
+        f"grep -Fq 'trace={trace}' /var/log/caddy/jellyfin.log",
+        timeout=timedelta(seconds=10),
+    )
+    server.succeed(
+        "grep -Fq '/caddy-security/oauth2/test-two/authorization-code-callback' /var/log/caddy/test.log",
+        "journalctl --sync",
+        "journalctl -b -u caddy.service --no-pager -o cat > /tmp/caddy-journal",
+        "grep -Fq 'Successful login' /tmp/caddy-journal",
+        # Fail on matching credentials or unreadable files. Never print the lines.
+        "rc=0; grep -E 'wf2-secret-|fixture-(generic_test|mealie|test-two)|eyJ[A-Za-z0-9_-]+\\.eyJ' "
+        "/tmp/caddy-journal /var/log/caddy/*.log >/dev/null || rc=$?; test $rc -eq 1",
+    )
+
+
+def check_restore() -> None:
+    # Use SQLite's online backup API so committed WAL entries are included.
+    image = server.succeed("podman inspect --format '{{.Image}}' " + KUMA).strip()
+    server.succeed(
+        "src=$(podman volume inspect --format '{{.Mountpoint}}' uptime_uptime-kuma-data) && "
+        'test -s "$src/kuma.db" && sqlite3 -readonly "$src/kuma.db" ".timeout 10000" '
+        '".backup /tmp/kuma-backup.db"',
+        # A WAL-mode snapshot may need to create its own shared-memory file.
+        "test -s /tmp/kuma-backup.db && "
+        "test \"$(sqlite3 /tmp/kuma-backup.db 'PRAGMA integrity_check;')\" = ok",
+        "podman volume create kuma-restore",
+        "dst=$(podman volume inspect --format '{{.Mountpoint}}' kuma-restore) && "
+        'test -n "$dst" && test ! -e "$dst/kuma.db" && '
+        'sqlite3 "$dst/kuma.db" ".restore /tmp/kuma-backup.db"',
+    )
+    # Free the existing tailnet endpoint. Never overwrite the original volume.
+    server.succeed(f"systemctl stop {KUMA_UNIT}")
+    try:
+        server.succeed(
+            "podman run -d --name restored-kuma --pull=never --network uptime-kuma_default "
+            "-e UPTIME_KUMA_DB_TYPE=sqlite -v kuma-restore:/app/data "
+            f"-p 100.86.9.58:8001:3001 {quote(image)}"
+        )
+        client.wait_until_succeeds("python /etc/checks.py kuma", timeout=timedelta(minutes=2))
+        client.succeed("python /etc/checks.py verify")
+    finally:
+        server.succeed("podman rm -f --ignore restored-kuma", f"systemctl start {KUMA_UNIT}")
 
 
 def check_container_permissions() -> None:
@@ -55,6 +114,7 @@ def check_caddy() -> None:
 client.start()
 client.wait_for_unit("fixtures.service")
 client.wait_for_open_port(1411)
+first_boot = ""
 for phase in ("first boot", "reboot"):
     if phase == "reboot":
         server.shutdown()
@@ -63,10 +123,18 @@ for phase in ("first boot", "reboot"):
     server.wait_for_unit("sshd.service")
     server.wait_for_unit("caddy.service")
     server.wait_for_open_port(9099)
+    boot_id = server.succeed("cat /proc/sys/kernel/random/boot_id").strip()
+    if phase == "first boot":
+        first_boot = boot_id
+    else:
+        assert boot_id != first_boot
 
     with subtest(f"{phase}: public HTTPS and protected OIDC routes"):
         check_caddy()
         client.wait_until_succeeds("python /etc/checks.py proxy", timeout=timedelta(seconds=60))
+
+    with subtest(f"{phase}: OAuth and API credentials stay out of Caddy logs"):
+        check_redaction()
 
     with subtest(f"{phase}: SSH restricted to the simulated tailnet"):
         server.succeed(tcp("100.86.9.58", 9099))
@@ -85,6 +153,9 @@ for phase in ("first boot", "reboot"):
         mode = "create" if phase == "first boot" else "verify"
         client.succeed(f"python /etc/checks.py {mode}")
 
+with subtest("Restore a live Kuma backup into a clean volume and verify a new heartbeat"):
+    check_restore()
+
 with subtest("A valid login without the Mealie role must be forbidden"):
     server.succeed(
         "sed 's|action add role mealie/user|action add role other/user|' "
@@ -95,3 +166,7 @@ with subtest("A valid login without the Mealie role must be forbidden"):
 
 with subtest("An offline Jellyfin upstream fails visibly"):
     client.succeed("systemctl stop fixtures.service", "python /etc/checks.py offline")
+
+# Check last so teardown regressions do not mask the other reboot tests.
+with subtest("Kuma and its Podman network stopped cleanly during poweroff"):
+    check_shutdown(first_boot)
