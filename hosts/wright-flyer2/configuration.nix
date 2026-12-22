@@ -9,6 +9,18 @@
 
     nix.settings = {
         experimental-features = [ "nix-command" "flakes" ];
+        auto-optimise-store = true;
+    };
+
+    nix.gc = {
+        automatic = true;
+        dates = "weekly";
+        options = "--delete-older-than 14d";
+    };
+
+    services.journald.settings.Journal = {
+        SystemMaxUse = "256M";
+        MaxRetentionSec = "14day";
     };
    
     environment.systemPackages = with pkgs; [
@@ -44,10 +56,6 @@
     boot.loader.grub.device = "/dev/sda";
     boot.loader.grub.configurationLimit = 1; # Number of configs retained
     boot.initrd.availableKernelModules = [ "ahci" "xhci_pci" "virtio_pci" "virtio_scsi" "sd_mod" "sr_mod" "ext4" ];
-
-    # Enable automatic garbage collection
-    nix.gc.automatic = true;
-    # TODO: Decide how automatic garbage collection should prune old system generations.
 
     users.users = {
         root.hashedPassword = "!"; # Disable root login
