@@ -61,7 +61,7 @@ def check_restore() -> None:
     try:
         server.succeed(
             "podman run -d --name restored-kuma --pull=never --network uptime-kuma_default "
-            "-e UPTIME_KUMA_DB_TYPE=sqlite -v kuma-restore:/app/data "
+            "--dns=100.64.0.2 -e UPTIME_KUMA_DB_TYPE=sqlite -v kuma-restore:/app/data "
             f"-p 100.86.9.58:8001:3001 {quote(image)}"
         )
         client.wait_until_succeeds("python /etc/checks.py kuma", timeout=timedelta(minutes=2))
@@ -112,6 +112,7 @@ def check_caddy() -> None:
 
 
 client.start()
+client.wait_for_unit("dnsmasq.service")
 client.wait_for_unit("fixtures.service")
 client.wait_for_open_port(1411)
 first_boot = ""
@@ -148,7 +149,9 @@ for phase in ("first boot", "reboot"):
         published = server.succeed("podman port uptime-kuma-uptime-kuma 3001/tcp")
         assert published.strip() == "100.86.9.58:8001", published
 
-    with subtest(f"{phase}: Kuma container permissions and fresh HTTP heartbeat"):
+    with subtest(f"{phase}: Kuma permissions and fresh hostname-based HTTP heartbeat"):
+        dns = server.succeed("podman network inspect --format '{{.DNSEnabled}}' uptime-kuma_default")
+        assert dns.strip() == "false", dns
         check_container_permissions()
         mode = "create" if phase == "first boot" else "verify"
         client.succeed(f"python /etc/checks.py {mode}")

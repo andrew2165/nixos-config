@@ -34,7 +34,6 @@ in
     ];
     log-driver = "journald";
     extraOptions = [
-      "--network-alias=uptime-kuma"
       "--network=uptime-kuma_default"
     ];
   };
@@ -70,10 +69,21 @@ in
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStop = "podman network rm -f uptime-kuma_default";
+      ExecStop = "${pkgs.podman}/bin/podman network rm uptime-kuma_default";
     };
     script = ''
-      podman network inspect uptime-kuma_default || podman network create uptime-kuma_default
+      # Kuma has no sibling containers. Avoid restarting Aardvark during poweroff.
+      network=uptime-kuma_default
+      if podman network exists "$network"; then
+        dns=$(podman network inspect --format '{{.DNSEnabled}}' "$network")
+        if [ "$dns" = false ]; then
+          exit 0
+        fi
+        # Migrate the old bridge only when unused. Never force-remove containers.
+        test "$dns" = true
+        podman network rm "$network"
+      fi
+      podman network create --disable-dns "$network"
     '';
     partOf = [ "podman-compose-uptime-kuma-root.target" ];
     wantedBy = [ "podman-compose-uptime-kuma-root.target" ];

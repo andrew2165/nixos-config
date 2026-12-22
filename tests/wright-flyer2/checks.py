@@ -52,8 +52,8 @@ def check_monitor(create):
     api = socketio.Client(reconnection=False)
     saved = Path("/tmp/kuma-monitors.json")
     credentials = {"username": "fixture", "password": "VM-only-Kuma-27!green"}
-    name = "Local dashboard"
-    url = "http://127.0.0.1:3001/"
+    name = "Tailnet HTTP fixture"
+    url = "http://monitor.lab.test:9925/probe"
     state = {} if create else json.loads(saved.read_text())
 
     def call(event, data):

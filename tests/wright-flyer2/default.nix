@@ -53,8 +53,11 @@ in {
       networking.defaultGateway = { address = "10.0.2.2"; interface = "eth0"; };
       networking.nameservers = [ "10.0.2.3" ];
 
-      # Unattended first-run database selection for this disposable VM only.
-      virtualisation.oci-containers.containers.uptime-kuma-uptime-kuma.environment.UPTIME_KUMA_DB_TYPE = "sqlite";
+      virtualisation.oci-containers.containers.uptime-kuma-uptime-kuma = {
+        environment.UPTIME_KUMA_DB_TYPE = "sqlite";
+        # Only the client VM can answer monitor.lab.test after uplink isolation.
+        extraOptions = [ "--dns=100.64.0.2" ];
+      };
       # Take the registry uplink down before Caddy can resolve any names.
       systemd.services.caddy = {
         requires = [ "cache-kuma.service" ];
@@ -95,7 +98,18 @@ in {
     networking.hosts."192.0.2.1" = [
       "id.lab.test" "mealie.lab.test" "test.lab.test" "test-two.lab.test" "jellyfin.lab.test"
     ];
-    networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 1411 9925 8096 ];
+    networking.firewall.interfaces.tailscale0 = {
+      allowedTCPPorts = [ 53 1411 9925 8096 ];
+      allowedUDPPorts = [ 53 ];
+    };
+    services.dnsmasq = {
+      enable = true;
+      resolveLocalQueries = false;
+      settings = {
+        no-resolv = true;
+        address = [ "/monitor.lab.test/100.64.0.2" ];
+      };
+    };
     environment.systemPackages = [ (pkgs.python3.withPackages (p: [ p.requests p.python-socketio ])) ];
     environment.etc."checks.py".source = ./checks.py;
     systemd.services.fixtures = {
