@@ -6,6 +6,10 @@
     };
 
 
+    # File writer changes require a restart, even when the Caddyfile is unchanged.
+    environment.etc."caddy/access-log.caddy".source = ./access-log.caddy;
+    systemd.services.caddy.restartTriggers = [ ./access-log.caddy ];
+
     # Keep install checks disabled for plugin subdirectory false positives.
     # See https://github.com/NixOS/nixpkgs/issues/430090
     services.caddy = {

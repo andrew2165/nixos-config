@@ -1,5 +1,6 @@
 """Exercise the actual host firewall, Caddy package and Podman unit."""
 
+import json
 from datetime import timedelta
 from shlex import quote
 
@@ -23,6 +24,17 @@ def check_shutdown(boot_id: str) -> None:
 
 
 def check_redaction() -> None:
+    config = json.loads(server.succeed(
+        "caddy adapt --adapter caddyfile --config /etc/caddy/caddy_config 2>/tmp/adapt.err "
+        "|| { cat /tmp/adapt.err >&2; exit 1; }"
+    ))
+    writers = [log.get("writer", {}) for log in config["logging"]["logs"].values()]
+    for name in ("jellyfin", "test"):
+        path = f"/var/log/caddy/{name}.log"
+        writer = next(w for w in writers if w.get("filename") == path)
+        assert writer["roll_size_mb"] == 10 and writer["roll_keep"] == 5, path
+        assert writer["roll_keep_days"] == 14, path
+
     trace = client.succeed("python /etc/checks.py log-request").strip()
     assert len(trace) == 32 and trace.isalnum()
     # A unique positive marker prevents empty or previous-boot logs passing.
@@ -134,7 +146,7 @@ for phase in ("first boot", "reboot"):
         check_caddy()
         client.wait_until_succeeds("python /etc/checks.py proxy", timeout=timedelta(seconds=60))
 
-    with subtest(f"{phase}: OAuth and API credentials stay out of Caddy logs"):
+    with subtest(f"{phase}: Caddy rotation settings and credential redaction"):
         check_redaction()
 
     with subtest(f"{phase}: SSH restricted to the simulated tailnet"):
