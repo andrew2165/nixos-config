@@ -1,0 +1,131 @@
+# VM reconstruction only. Never deploy these clients or the mock issuer.
+{
+	skip_install_trust
+	security {
+		oauth identity provider generic_test {
+			delay_start 3
+			retry_attempts 6
+			retry_interval 2
+			realm generic_test
+			driver generic
+			client_id generic_test
+			client_secret fixture-generic_test
+			scopes openid email profile
+			base_auth_url http://issuer.test:1411
+			metadata_url http://issuer.test:1411/.well-known/openid-configuration
+		}
+		oauth identity provider mealie {
+			delay_start 3
+			retry_attempts 6
+			retry_interval 2
+			realm mealie
+			driver generic
+			client_id mealie
+			client_secret fixture-mealie
+			scopes openid email profile
+			base_auth_url http://issuer.test:1411
+			metadata_url http://issuer.test:1411/.well-known/openid-configuration
+		}
+		oauth identity provider test-two {
+			delay_start 3
+			retry_attempts 6
+			retry_interval 2
+			realm test-two
+			driver generic
+			client_id test-two
+			client_secret fixture-test-two
+			scopes openid email profile
+			base_auth_url http://issuer.test:1411
+			metadata_url http://issuer.test:1411/.well-known/openid-configuration
+		}
+		authentication portal myportal {
+			crypto default token lifetime 3600
+			cookie insecure off
+			enable identity provider generic_test
+			trust login redirect uri domain exact test.lab.test path prefix /
+			transform user {
+				match realm generic_test
+				action add role test/user
+			}
+			enable identity provider mealie
+			trust login redirect uri domain exact mealie.lab.test path prefix /
+			transform user {
+				match realm mealie
+				action add role mealie/user
+			}
+			enable identity provider test-two
+			trust login redirect uri domain exact test-two.lab.test path prefix /
+			transform user {
+				match realm test-two
+				action add role test2/user
+			}
+		}
+		authorization policy test_policy {
+			set auth url /caddy-security/oauth2/generic_test
+			allow roles test/user
+			inject headers with claims
+		}
+		authorization policy mealie {
+			set auth url /caddy-security/oauth2/mealie
+			allow roles mealie/user
+			inject headers with claims
+		}
+		authorization policy test-two-policy {
+			set auth url /caddy-security/oauth2/test-two
+			allow roles test2/user
+			inject headers with claims
+		}
+	}
+}
+
+id.lab.test {
+	tls internal
+	reverse_proxy issuer.test:1411
+}
+
+jellyfin.lab.test {
+	tls internal
+	log {
+		output file /var/log/caddy/jellyfin.log
+	}
+	reverse_proxy media.test:8096
+}
+
+test.lab.test {
+	tls internal
+	@auth path /caddy-security/*
+	route @auth {
+		authenticate with myportal
+	}
+	route /* {
+		authorize with test_policy
+		respond "Hello, world! (101)"
+	}
+}
+
+mealie.lab.test {
+	tls internal
+	@auth path /caddy-security/*
+	route @auth {
+		authenticate with myportal
+	}
+	route /* {
+		authorize with mealie
+		reverse_proxy meals.test:9925
+	}
+}
+
+test-two.lab.test {
+	tls internal
+	log {
+		output file /var/log/caddy/test.log
+	}
+	@auth path /caddy-security/*
+	route @auth {
+		authenticate with myportal
+	}
+	route /* {
+		authorize with test-two-policy
+		respond "Hello Test Number Two!"
+	}
+}

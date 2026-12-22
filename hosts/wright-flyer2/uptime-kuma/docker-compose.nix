@@ -2,6 +2,9 @@
 
 { pkgs, lib, config, ... }:
 
+let
+  tailscaleIPv4 = "100.86.9.58";
+in
 {
   # Runtime
   # virtualisation.podman = {
@@ -14,6 +17,7 @@
   networking.firewall.interfaces = let
     matchAll = if !config.networking.nftables.enable then "podman+" else "podman*";
   in {
+    tailscale0.allowedTCPPorts = [ 8001 ];
     "${matchAll}".allowedUDPPorts = [ 53 ];
   };
 
@@ -26,7 +30,7 @@
       "uptime_uptime-kuma-data:/app/data:rw"
     ];
     ports = [
-      "8001:3001/tcp"
+      "${tailscaleIPv4}:8001:3001/tcp"
     ];
     log-driver = "journald";
     extraOptions = [
@@ -35,10 +39,18 @@
     ];
   };
   systemd.services."podman-uptime-kuma-uptime-kuma" = {
+    # Retry through systemd if tailscaled is still acquiring the address.
+    wants = [ "tailscaled.service" ];
+    preStart = lib.mkBefore ''
+      ${pkgs.iproute2}/bin/ip -4 -o addr show dev tailscale0 |
+        ${pkgs.gnugrep}/bin/grep -Fq "inet ${tailscaleIPv4}/"
+    '';
     serviceConfig = {
+      RestartSec = "10s";
       Restart = lib.mkOverride 90 "always";
     };
     after = [
+      "tailscaled.service"
       "podman-network-uptime-kuma_default.service"
     ];
     requires = [

@@ -1,0 +1,94 @@
+"""Browser-side checks. The VM uses a throwaway Caddy internal CA."""
+
+import json
+import sys
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import requests
+import socketio
+
+CA = "/tmp/caddy-root.crt"
+
+
+def check_site(host, expected):
+    url = f"https://{host}.lab.test/probe?from=lab"
+    response = requests.get(url, verify=CA, timeout=8)
+    assert response.status_code == 200, (host, response.status_code)
+    assert response.url == url, (host, urlsplit(response.url).path)
+    if host in ("mealie", "test", "test-two"):
+        assert response.history[0].status_code == 302
+        realm = "generic_test" if host == "test" else host
+        paths = [urlsplit(r.url) for r in response.history]
+        assert any(p.hostname == "issuer.test" and p.path == "/authorize" for p in paths)
+        assert any(p.hostname == f"{host}.lab.test" and p.path ==
+                   f"/caddy-security/oauth2/{realm}/authorization-code-callback" for p in paths)
+    if isinstance(expected, int):
+        assert response.json() == {"backend": expected, "path": "/probe?from=lab"}
+    else:
+        assert expected in response.text
+
+
+def check_monitor(create):
+    api = socketio.Client(reconnection=False)
+    saved = Path("/tmp/kuma-monitor-id")
+    credentials = {"username": "fixture", "password": "VM-only-Kuma-27!green"}
+    name = "Local dashboard"
+    healthy = threading.Event()
+
+    @api.on("heartbeat")
+    def heartbeat(beat):
+        if beat["status"] == 1:
+            healthy.set()
+
+    def call(event, data):
+        result = api.call(event, data, timeout=20)
+        assert result["ok"], (event, result.get("msg"))
+        return result
+
+    api.connect("http://100.86.9.58:8001", transports=["polling"])
+    try:
+        assert api.call("needSetup", timeout=10) == create
+        if create:
+            call("setup", (credentials["username"], credentials["password"]))
+        call("login", credentials)
+        if create:
+            result = call("add", {
+                "type": "http", "name": name, "url": "http://127.0.0.1:3001/",
+                "interval": 30, "retryInterval": 30, "timeout": 10, "method": "GET",
+                "accepted_statuscodes": ["200-299"], "notificationIDList": {},
+                "conditions": [], "active": True, "maxredirects": 5,
+            })
+            saved.write_text(str(result["monitorID"]))
+        monitor = call("getMonitor", int(saved.read_text()))["monitor"]
+        assert monitor["name"] == name and monitor["active"]
+        assert healthy.wait(75), "Kuma did not report a successful HTTP check"
+    finally:
+        api.disconnect()
+
+
+if sys.argv[1] in ("create", "verify"):
+    check_monitor(sys.argv[1] == "create")
+elif sys.argv[1] == "forbidden":
+    denied = requests.get("https://mealie.lab.test/probe", verify=CA, timeout=8)
+    assert denied.status_code == 403
+    assert any(urlsplit(r.url).path == "/authorize" for r in denied.history)
+elif sys.argv[1] == "offline":
+    offline = requests.get("https://jellyfin.lab.test/probe", verify=CA, timeout=8)
+    assert offline.status_code == 502
+elif sys.argv[1] == "proxy":
+    check_site("id", 1411)
+    check_site("jellyfin", 8096)
+    check_site("mealie", 9925)
+    check_site("test", "Hello, world! (101)")
+    check_site("test-two", "Hello Test Number Two!")
+elif sys.argv[1] == "kuma":
+    base = "http://100.86.9.58:8001"
+    ui = requests.get(base, timeout=5)
+    assert ui.status_code == 200 and "Uptime Kuma" in ui.text
+    handshake = requests.get(base + "/socket.io/?EIO=4&transport=polling", timeout=5)
+    assert handshake.status_code == 200 and handshake.text.startswith("0")
+    assert json.loads(handshake.text[1:])["sid"]
+else:
+    raise ValueError(sys.argv[1])

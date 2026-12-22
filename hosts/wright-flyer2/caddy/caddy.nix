@@ -18,7 +18,7 @@
                 "github.com/hslatman/caddy-crowdsec-bouncer/http@v0.15.0"
             ];
             # Update this hash when the Caddy or plugin sources change.
-            hash = "sha256-m3Z3b6AqUd2pamR74OklMDGhgbJRBQ9sExNtG+9BH0g=";
+            hash = "sha256-SKiJmCOMXpONqxLPFQ8YgRZg/D9geUb1cmezBQMN6IY=";
             doInstallCheck = false;
         };
         logDir = "/var/log/caddy";

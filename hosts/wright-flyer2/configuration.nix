@@ -73,6 +73,7 @@
    
     services.openssh = {
         enable = true;
+        openFirewall = false;
         allowSFTP = false;
         settings = {
             PermitRootLogin = "no";
@@ -89,8 +90,11 @@
         ];
    };
    
+   # A separate nftables input chain still filters packets accepted by tailscaled.
+   networking.nftables.enable = true;
    networking.firewall = {
         enable = true;
+        interfaces.tailscale0.allowedTCPPorts = [ 22 ];
         allowedTCPPorts = [ 
             80
             8000
@@ -106,12 +110,6 @@
             8443
             # config.services.tailscale.port
         ];
-        # Always allow traffic from Tailscale network
-        trustedInterfaces = [ "tailscale0" ];
-
-        # Possible issues with running as exit node
-        # see https://wiki.nixos.org/wiki/Tailscale
-        # checkReversePath = "loose";
    };
 
 
