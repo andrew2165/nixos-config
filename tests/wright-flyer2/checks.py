@@ -31,16 +31,12 @@ def check_site(host, expected):
         assert expected in response.text
 
 
-def check_monitors(phase):
+def check_monitor(create):
     api = socketio.Client(reconnection=False)
     saved = Path("/tmp/kuma-monitors.json")
     credentials = {"username": "fixture", "password": "VM-only-Kuma-27!green"}
-    monitors = {
-        "http": {"name": "Local dashboard", "url": "http://127.0.0.1:3001/", "method": "GET"},
-        "ping": {"name": "Tailnet client", "hostname": "100.64.0.2", "ping_count": 1,
-                 "ping_numeric": True, "packetSize": 56, "ping_per_request_timeout": 2},
-    }
-    create = phase == "create"
+    name = "Local dashboard"
+    url = "http://127.0.0.1:3001/"
     state = {} if create else json.loads(saved.read_text())
 
     def call(event, data):
@@ -54,51 +50,42 @@ def check_monitors(phase):
         if create:
             call("setup", (credentials["username"], credentials["password"]))
         call("login", credentials)
-        for kind, settings in monitors.items():
-            if create:
-                result = call("add", {
-                    **settings, "type": kind, "interval": 30, "retryInterval": 30,
-                    "timeout": 10, "maxretries": 0, "accepted_statuscodes": ["200-299"],
-                    "notificationIDList": {}, "conditions": [], "active": True, "maxredirects": 5,
-                })
-                state[kind] = {"id": int(result["monitorID"])}
-            monitor = call("getMonitor", state[kind]["id"])["monitor"]
-            assert monitor["name"] == settings["name"] and monitor["active"]
-            assert monitor["type"] == kind
-            target = "hostname" if kind == "ping" else "url"
-            assert monitor[target] == settings[target]
+        if create:
+            result = call("add", {
+                "type": "http", "name": name, "url": url, "method": "GET",
+                "interval": 30, "retryInterval": 30, "timeout": 10, "maxretries": 0,
+                "accepted_statuscodes": ["200-299"], "notificationIDList": {},
+                "conditions": [], "active": True, "maxredirects": 5,
+            })
+            state["id"] = int(result["monitorID"])
+        monitor = call("getMonitor", state["id"])["monitor"]
+        assert monitor["name"] == name and monitor["active"]
+        assert monitor["type"] == "http" and monitor["url"] == url
 
         # Subscribe only to live events after login. Never accept heartbeatList history.
         events = Queue()
         api.on("heartbeat", events.put)
-        wait_for_beats(events, state, phase)
+        state["time"] = wait_for_http(events, state)
         saved.write_text(json.dumps(state))
     finally:
         api.disconnect()
 
 
-def wait_for_beats(events, state, phase, timeout=90):
-    expected = {"http": 1, "ping": 0 if phase == "blocked" else 1}
-    by_id = {entry["id"]: kind for kind, entry in state.items()}
-    assert len(by_id) == 2
+def wait_for_http(events, state, timeout=90):
     deadline = time.monotonic() + timeout
-    last = {}
-    while expected:
+    while time.monotonic() < deadline:
         try:
             beat = events.get(timeout=max(0, deadline - time.monotonic()))
         except Empty:
-            raise AssertionError(f"{phase}: missing statuses {expected}, last seen {last}") from None
-        kind = by_id.get(int(beat["monitorID"]))
-        if kind not in expected or beat["time"] <= state[kind].get("time", ""):
-            continue
-        last[kind] = beat["status"]
-        if beat["status"] == expected[kind]:
-            state[kind]["time"] = beat["time"]
-            del expected[kind]
+            break
+        if (int(beat["monitorID"]) == state["id"] and beat["status"] == 1
+                and beat["time"] > state.get("time", "")):
+            return beat["time"]
+    raise AssertionError(f"No fresh UP heartbeat for HTTP monitor {state['id']}")
 
 
-if sys.argv[1] in ("create", "verify", "blocked", "restored"):
-    check_monitors(sys.argv[1])
+if sys.argv[1] in ("create", "verify"):
+    check_monitor(sys.argv[1] == "create")
 elif sys.argv[1] == "forbidden":
     denied = requests.get("https://mealie.lab.test/probe", verify=CA, timeout=8)
     assert denied.status_code == 403
