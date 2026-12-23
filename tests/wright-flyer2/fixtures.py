@@ -1,6 +1,7 @@
 """Isolated OIDC issuer and two distinguishable application backends."""
 
 import base64
+import hashlib
 import json
 import secrets
 import threading
@@ -36,6 +37,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         port = self.server.server_port
+        if self.path == "/outage-count" and self.client_address[0] == "127.0.0.1":
+            return self.reply({"count": getattr(self.server, "outage_hits", 0)})
+        if self.path == "/probe?wf2=outage":
+            self.server.outage_hits = getattr(self.server, "outage_hits", 0) + 1
         if port != 1411 or url.path == "/probe":
             return self.reply(dict(backend=port, path=self.path))
         if url.path == "/.well-known/openid-configuration":
@@ -65,6 +70,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self.server.server_port == 9925 and self.path == "/upload":
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 5 * 1024 * 1024:
+                return self.reply({}, 413)
+            body = self.rfile.read(size)
+            return self.reply({"size": len(body), "sha256": hashlib.sha256(body).hexdigest()})
         form = fields(self.rfile.read(int(self.headers["Content-Length"])).decode())
         request = codes.pop(form.get("code"), None)
         if self.path != "/token" or not request:

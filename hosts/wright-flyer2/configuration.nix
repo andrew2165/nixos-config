@@ -4,7 +4,7 @@
         ../../common/nix-trusted-keys.nix
         ./caddy/caddy.nix
         ./uptime-kuma/docker-compose.nix
-        #./crowdsec/crowdsec.nix
+        ./crowdsec/crowdsec.nix
     ];
 
     nix.settings = {

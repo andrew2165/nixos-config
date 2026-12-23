@@ -1,4 +1,5 @@
 output file {args[0]} {
+	mode 0640
 	roll_size 10MiB
 	roll_keep 5
 	roll_keep_for 14d

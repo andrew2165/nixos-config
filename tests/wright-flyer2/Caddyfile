@@ -1,6 +1,7 @@
 # VM reconstruction only. Never deploy these clients or the mock issuer.
 {
 	skip_install_trust
+	import /etc/caddy/crowdsec.caddy
 	security {
 		oauth identity provider generic_test {
 			delay_start 3
@@ -80,11 +81,18 @@
 
 id.lab.test {
 	tls internal
+	crowdsec
+	appsec
+	log {
+		import /etc/caddy/access-log.caddy /var/log/caddy/pocket-id.log
+	}
 	reverse_proxy issuer.test:1411
 }
 
 jellyfin.lab.test {
 	tls internal
+	crowdsec
+	appsec
 	log {
 		import /etc/caddy/access-log.caddy /var/log/caddy/jellyfin.log
 	}
@@ -93,6 +101,11 @@ jellyfin.lab.test {
 
 test.lab.test {
 	tls internal
+	crowdsec
+	appsec
+	log {
+		import /etc/caddy/access-log.caddy /var/log/caddy/test-one.log
+	}
 	@auth path /caddy-security/*
 	route @auth {
 		authenticate with myportal
@@ -105,6 +118,11 @@ test.lab.test {
 
 mealie.lab.test {
 	tls internal
+	crowdsec
+	appsec
+	log {
+		import /etc/caddy/access-log.caddy /var/log/caddy/mealie.log
+	}
 	@auth path /caddy-security/*
 	route @auth {
 		authenticate with myportal
@@ -117,6 +135,8 @@ mealie.lab.test {
 
 test-two.lab.test {
 	tls internal
+	crowdsec
+	appsec
 	log {
 		import /etc/caddy/access-log.caddy /var/log/caddy/test.log
 	}
