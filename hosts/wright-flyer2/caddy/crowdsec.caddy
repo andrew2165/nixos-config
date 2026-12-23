@@ -1,0 +1,11 @@
+# Import in the global options block. Each protected site also needs both handlers.
+order crowdsec first
+order appsec after crowdsec
+crowdsec {
+	api_url http://127.0.0.1:8080
+	api_key {env.CROWDSEC_API_KEY}
+	ticker_interval 5s
+	appsec_url http://127.0.0.1:7422
+	appsec_max_body_bytes 1048576
+	appsec_timeout 2s
+}

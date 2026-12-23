@@ -110,7 +110,24 @@ def wait_for_http(events, state, timeout=90):
     raise AssertionError(f"No fresh UP heartbeat for HTTP monitor {state['id']}")
 
 
-if sys.argv[1] in ("create", "verify"):
+def benchmark():
+    # Reuse the same TLS session and exclude the first few warmup requests.
+    samples = []
+    with requests.Session() as session:
+        for i in range(55):
+            start = time.perf_counter()
+            result = session.get("https://jellyfin.lab.test/probe", verify=CA, timeout=8)
+            elapsed = (time.perf_counter() - start) * 1000
+            assert result.status_code == 200 and result.json()["backend"] == 8096
+            if i >= 5:
+                samples.append(elapsed)
+    samples.sort()
+    print(f"n={len(samples)} p50={samples[24]:.2f}ms p95={samples[47]:.2f}ms")
+
+
+if sys.argv[1] == "benchmark":
+    benchmark()
+elif sys.argv[1] in ("create", "verify"):
     check_monitor(sys.argv[1] == "create")
 elif sys.argv[1] == "log-request":
     check_log_request()

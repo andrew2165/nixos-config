@@ -58,8 +58,12 @@ def check_redaction() -> None:
 
 
 def check_crowdsec() -> None:
-    server.succeed("cscli lapi status")
-    for port in (8080, 6060):
+    server.succeed(
+        "cscli lapi status",
+        "test \"$(stat -c '%U:%a' /var/lib/caddy-bouncer/key.env)\" = root:600",
+        "test ! -e /var/lib/crowdsec/data/online_api_credentials.yaml",
+    )
+    for port in (8080, 6060, 7422):
         listeners = server.succeed(f"ss -H -lnt 'sport = :{port}' | awk '{{print $4}}'")
         assert listeners.strip() == f"127.0.0.1:{port}", listeners
     # Successful parses prove the engine can read and understand each real log.
@@ -99,6 +103,66 @@ def check_detection(source: str, previous_id: int) -> int:
     assert alert["simulated"] and not alert.get("decisions"), alert
     client.succeed(request + "/probe")
     return int(alert["id"])
+
+
+def status(source: str, code: int, host: str = "jellyfin", path: str = "/probe") -> str:
+    return (
+        f"test \"$(curl --interface {source} --resolve {host}.lab.test:443:192.0.2.1 "
+        "--cacert /tmp/caddy-root.crt --max-time 8 -sS -o /dev/null -w '%{http_code}' "
+        f"https://{host}.lab.test{path})\" = {code}"
+    )
+
+
+def check_bouncer() -> None:
+    # Use a dedicated address. A normal request must pass before the ban.
+    ip = "192.0.2.4"
+    client.succeed(status(ip, 200))
+    server.succeed(f"cscli decisions add --ip {ip} --duration 5m --reason vm-check")
+    try:
+        client.wait_until_succeeds(status(ip, 403), timeout=timedelta(seconds=45))
+        for host in ("id", "test", "test-two", "mealie"):
+            client.succeed(status(ip, 403, host))
+        client.succeed(status("192.0.2.2", 200))
+    finally:
+        server.succeed(f"cscli decisions delete --ip {ip}")
+    client.wait_until_succeeds(status(ip, 200), timeout=timedelta(seconds=45))
+
+
+def benchmark(label: str) -> None:
+    # Read service cgroups directly. The engine stays loaded in both samples.
+    counters = (
+        "for unit in caddy crowdsec; do "
+        "dir=/sys/fs/cgroup/system.slice/$unit.service; "
+        "awk '/^usage_usec / {print $2}' $dir/cpu.stat; cat $dir/memory.current; done"
+    )
+    before = list(map(int, server.succeed(counters).split()))
+    result = client.succeed("python /etc/checks.py benchmark").strip()
+    after = list(map(int, server.succeed(counters).split()))
+    print(f"WF2 benchmark {label}: {result}")
+    for i, unit in ((0, "caddy"), (2, "crowdsec")):
+        print(f"WF2 {label} {unit}: CPU={(after[i]-before[i])/1000:.1f}ms "
+              f"memory={after[i+1]/1048576:.1f}MiB")
+
+
+def check_appsec() -> None:
+    # Compare the same proxy route with only its appsec handler toggled.
+    # The IP bouncer stays active. Restore the full config even on failure.
+    original = "/etc/caddy/caddy_config"
+    reload_cmd = "caddy reload --adapter caddyfile --config "
+    server.succeed(
+        "sed '/^jellyfin[.]lab[.]test {$/,/^}$/ { /^[[:space:]]*appsec$/d; }' "
+        f"{original} > /tmp/baseline.caddy",
+        reload_cmd + "/tmp/baseline.caddy",
+    )
+    marker = "/wf2-waf-marker"
+    try:
+        client.succeed(status("192.0.2.5", 200, path=marker))
+        benchmark("bouncer-only")
+    finally:
+        server.succeed(reload_cmd + original)
+    benchmark("bouncer+appsec")
+    client.succeed(status("192.0.2.5", 200), status("192.0.2.5", 403, path=marker))
+    client.succeed(status("192.0.2.2", 200))
 
 
 def check_restore() -> None:
@@ -160,6 +224,7 @@ def check_caddy() -> None:
         "http.handlers.authenticator v1.8.1",
         "http.handlers.authorization v1.8.1",
         "http.handlers.crowdsec v0.15.2",
+        "http.handlers.appsec v0.15.2",
     ):
         assert expected in modules, f"Missing or mismatched Caddy module: {expected}"
 
@@ -186,6 +251,7 @@ for phase in ("first boot", "reboot"):
     server.wait_for_unit("sshd.service")
     server.wait_for_unit("caddy.service")
     server.wait_for_unit("crowdsec.service", timeout=timedelta(minutes=2))
+    server.wait_for_open_port(7422)
     server.wait_for_open_port(9099)
     boot_id = server.succeed("cat /proc/sys/kernel/random/boot_id").strip()
     if phase == "first boot":
@@ -207,6 +273,9 @@ for phase in ("first boot", "reboot"):
         source_ip = "192.0.2.2" if phase == "first boot" else "192.0.2.3"
         alert_id = check_detection(source_ip, alert_id)
 
+    with subtest(f"{phase}: Caddy enforces and removes a client-specific CrowdSec ban"):
+        check_bouncer()
+
     with subtest(f"{phase}: SSH restricted to the simulated tailnet"):
         server.succeed(tcp("100.86.9.58", 9099))
         client.succeed(tcp("192.0.2.1", 80), tcp("100.86.9.58", 22))
@@ -225,6 +294,9 @@ for phase in ("first boot", "reboot"):
         check_container_permissions()
         mode = "create" if phase == "first boot" else "verify"
         client.succeed(f"python /etc/checks.py {mode}")
+
+with subtest("AppSec in-band marker denial and request latency comparison"):
+    check_appsec()
 
 with subtest("Restore a live Kuma backup into a clean volume and verify a new heartbeat"):
     check_restore()
