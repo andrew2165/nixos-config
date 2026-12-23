@@ -38,13 +38,18 @@ def check_log_request():
         "api_key", "code", "state", "access_token", "refresh_token", "id_token"
     )}
     params["trace"] = uuid.uuid4().hex
-    response = requests.get(
-        "https://jellyfin.lab.test/probe", params=params, verify=CA, timeout=8,
-        headers={"Referer": "https://test.lab.test/?code=wf2-secret-referer"},
-    )
-    response.raise_for_status()
-    # Redaction must affect only the logs and preserve the upstream request.
-    assert response.json()["path"] == response.request.path_url
+    for host in ("jellyfin", "id", "mealie", "test", "test-two"):
+        response = requests.get(
+            f"https://{host}.lab.test/probe", params=params, verify=CA, timeout=8,
+            headers={"Referer": "https://test.lab.test/?code=wf2-secret-referer"},
+            allow_redirects=False,
+        )
+        if host in ("mealie", "test", "test-two"):
+            assert response.status_code == 302
+        else:
+            # Redaction must preserve the upstream request.
+            assert response.status_code == 200
+            assert response.json()["path"] == response.request.path_url
     print(params["trace"])
 
 

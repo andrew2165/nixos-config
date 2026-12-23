@@ -45,7 +45,7 @@ in {
       users.users.root.hashedPassword = lib.mkForce null;
       services.tailscale.enable = lib.mkForce false;
       virtualisation = { cores = 2; memorySize = 2048; diskSize = 8192; };
-      environment.systemPackages = [ hostCaddy pkgs.sqlite ];
+      environment.systemPackages = [ hostCaddy pkgs.sqlite pkgs.curl pkgs.jq ];
       environment.etc."expected-caddy-version".text = "v${hostCaddy.version}";
       networking.interfaces.eth0.ipv4.addresses = [
         { address = "10.0.2.15"; prefixLength = 24; }
@@ -58,13 +58,26 @@ in {
         # Only the client VM can answer monitor.lab.test after uplink isolation.
         extraOptions = [ "--dns=100.64.0.2" ];
       };
-      # Take the registry uplink down before Caddy can resolve any names.
+      # The driver uses per-file counters and the benign Hub trigger only in the VM.
+      services.crowdsec.hub.scenarios = [ "crowdsecurity/http-generic-test" ];
+      services.crowdsec.settings.config.prometheus = lib.mkForce {
+        enabled = true;
+        listen_addr = "127.0.0.1";
+        listen_port = 6060;
+      };
+      # Finish the native module's Hub downloads before isolating the VM.
+      systemd.services.crowdsec-setup.serviceConfig = {
+        RemainAfterExit = true;
+        TimeoutStartSec = "5min";
+      };
+      # Take the provisioning uplink down before Caddy can resolve any names.
       systemd.services.caddy = {
         requires = [ "cache-kuma.service" ];
         after = [ "cache-kuma.service" "network-addresses-tailscale0.service" ];
       };
       systemd.services.cache-kuma = {
-        after = [ "network-online.target" ];
+        requires = [ "crowdsec-setup.service" ];
+        after = [ "network-online.target" "crowdsec-setup.service" ];
         wants = [ "network-online.target" ];
         path = [ pkgs.podman pkgs.iproute2 ];
         serviceConfig = { Type = "oneshot"; RemainAfterExit = true; TimeoutStartSec = "10min"; };
@@ -92,6 +105,10 @@ in {
   nodes.client = { pkgs, ... }: {
     imports = [ (network "100.64.0.2" "192.0.2.2") ];
     virtualisation.restrictNetwork = true;
+    # The test scenario suppresses repeated alerts from one source for five minutes.
+    networking.interfaces.wan0.ipv4.addresses = [
+      { address = "192.0.2.3"; prefixLength = 24; }
+    ];
     networking.interfaces.tailscale0.ipv4.addresses = [
       { address = "100.64.0.3"; prefixLength = 10; }
     ];
@@ -110,7 +127,7 @@ in {
         address = [ "/monitor.lab.test/100.64.0.2" ];
       };
     };
-    environment.systemPackages = [ (pkgs.python3.withPackages (p: [ p.requests p.python-socketio ])) ];
+    environment.systemPackages = [ pkgs.curl (pkgs.python3.withPackages (p: [ p.requests p.python-socketio ])) ];
     environment.etc."checks.py".source = ./checks.py;
     systemd.services.fixtures = {
       wantedBy = [ "multi-user.target" ];
