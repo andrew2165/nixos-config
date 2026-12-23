@@ -1,9 +1,11 @@
 """Browser-side checks. The VM uses a throwaway Caddy internal CA."""
 
+import hashlib
 import json
 import sys
 import time
 import uuid
+from http.cookiejar import MozillaCookieJar
 from queue import Empty, Queue
 from pathlib import Path
 from threading import Event
@@ -110,6 +112,47 @@ def wait_for_http(events, state, timeout=90):
     raise AssertionError(f"No fresh UP heartbeat for HTTP monitor {state['id']}")
 
 
+def check_resilience(phase):
+    # Preserve only the disposable VM client's cookies between driver steps.
+    jar = Path("/run/wf2-session.cookies")
+    with requests.Session() as session:
+        session.verify = CA
+        session.cookies = MozillaCookieJar(str(jar))
+        mealie = "https://mealie.lab.test"
+        if phase == "login":
+            response = session.get(mealie + "/probe", timeout=10)
+            assert response.history and response.status_code == 200
+            assert response.json()["backend"] == 9925
+            jar.touch(mode=0o600, exist_ok=True)
+            session.cookies.save(ignore_discard=True)
+        else:
+            session.cookies.load(ignore_discard=True)
+
+        for host, port in (("mealie", 9925), ("id", 1411)):
+            path = f"/probe?wf2={phase}"
+            response = session.get(f"https://{host}.lab.test{path}", timeout=8, allow_redirects=False)
+            if phase == "outage":
+                assert response.status_code == 500, (host, response.status_code)
+                direct = requests.get(f"http://127.0.0.1:{port}/outage-count", timeout=3)
+                assert direct.json()["count"] == 0, f"{host} received a request during the outage"
+            else:
+                assert response.status_code == 200, (host, response.status_code)
+                assert response.json() == {"backend": port, "path": path}
+
+        if phase == "recovered":
+            jar.unlink()
+            # Cross the 1 MiB inspection boundary and check the full upstream body.
+            for size in (2**20 - 1, 2**20, 4 * 2**20 + 37):
+                body = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
+                upload = session.post(
+                    mealie + "/upload", data=body, headers={"Content-Type": "application/octet-stream"},
+                    timeout=30, allow_redirects=False,
+                )
+                assert upload.status_code == 200, (size, upload.status_code)
+                assert upload.json() == {"size": size, "sha256": hashlib.sha256(body).hexdigest()}
+                print(f"WF2 verified {size} upload bytes")
+
+
 def benchmark():
     # Reuse the same TLS session and exclude the first few warmup requests.
     samples = []
@@ -125,7 +168,9 @@ def benchmark():
     print(f"n={len(samples)} p50={samples[24]:.2f}ms p95={samples[47]:.2f}ms")
 
 
-if sys.argv[1] == "benchmark":
+if sys.argv[1] in ("login", "outage", "recovered"):
+    check_resilience(sys.argv[1])
+elif sys.argv[1] == "benchmark":
     benchmark()
 elif sys.argv[1] in ("create", "verify"):
     check_monitor(sys.argv[1] == "create")

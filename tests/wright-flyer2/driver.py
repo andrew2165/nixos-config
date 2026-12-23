@@ -1,6 +1,7 @@
 """Exercise the actual host firewall, Caddy package and Podman unit."""
 
 import json
+import time
 from datetime import timedelta
 from shlex import quote
 
@@ -165,6 +166,35 @@ def check_appsec() -> None:
     client.succeed(status("192.0.2.2", 200))
 
 
+def check_crash_recovery() -> None:
+    # Keep the host's actual Restart=always and RestartSec=60s settings. A
+    # deliberate systemctl stop would suppress automatic recovery.
+    client.succeed("python /etc/checks.py login")
+    caddy_id = server.succeed("systemctl show -p InvocationID --value caddy.service").strip()
+    restarts = int(server.succeed("systemctl show -p NRestarts --value crowdsec.service"))
+    started = time.monotonic()
+    server.succeed("systemctl kill --kill-whom=main --signal=SIGKILL crowdsec.service")
+    server.wait_until_succeeds(
+        'test "$(systemctl show -p MainPID --value crowdsec.service)" = 0 && '
+        'test -z "$(ss -H -lnt \'sport = :7422\')"',
+        timeout=timedelta(seconds=15),
+    )
+    server.succeed("systemctl is-active --quiet caddy.service")
+    client.succeed("python /etc/checks.py outage")
+    server.wait_until_succeeds(
+        f'test "$(systemctl show -p NRestarts --value crowdsec.service)" -gt {restarts} && '
+        "systemctl is-active --quiet crowdsec.service && cscli lapi status && "
+        "test -n \"$(ss -H -lnt 'sport = :7422')\"",
+        timeout=timedelta(minutes=3),
+    )
+    print(f"WF2 CrowdSec automatic recovery: {time.monotonic() - started:.1f}s")
+    assert caddy_id and server.succeed("systemctl show -p InvocationID --value caddy.service").strip() == caddy_id
+    client.succeed("python /etc/checks.py recovered")
+    # Check a fresh OAuth flow and new decisions without reloading Caddy.
+    client.succeed("python /etc/checks.py proxy")
+    check_bouncer()
+
+
 def check_restore() -> None:
     # Use SQLite's online backup API so committed WAL entries are included.
     image = server.succeed("podman inspect --format '{{.Image}}' " + KUMA).strip()
@@ -246,7 +276,7 @@ for phase in ("first boot", "reboot"):
     if phase == "reboot":
         server.shutdown()
     server.start()
-    server.wait_for_unit("crowdsec-setup.service", timeout=timedelta(minutes=6))
+    server.wait_for_unit("crowdsec-setup.service", timeout=timedelta(minutes=16))
     server.wait_for_unit("cache-kuma.service", timeout=timedelta(minutes=11))
     server.wait_for_unit("sshd.service")
     server.wait_for_unit("caddy.service")
@@ -294,6 +324,9 @@ for phase in ("first boot", "reboot"):
         check_container_permissions()
         mode = "create" if phase == "first boot" else "verify"
         client.succeed(f"python /etc/checks.py {mode}")
+
+with subtest("CrowdSec crash, fail-closed requests, session recovery and large uploads"):
+    check_crash_recovery()
 
 with subtest("AppSec in-band marker denial and request latency comparison"):
     check_appsec()

@@ -98,7 +98,7 @@ in {
       # Finish the native module's Hub downloads before isolating the VM.
       systemd.services.crowdsec-setup.serviceConfig = {
         RemainAfterExit = true;
-        TimeoutStartSec = "5min";
+        TimeoutStartSec = "15min";
       };
       # Take the provisioning uplink down before Caddy can resolve any names.
       systemd.services.caddy = {
